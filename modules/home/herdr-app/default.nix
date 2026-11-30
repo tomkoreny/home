@@ -235,9 +235,11 @@ in
     # store path and were right. So the copies of other versions are taken out
     # of its database and this one is put in. That database is a cache: the
     # apps' files stay, a copy that is running keeps running, and a failure
-    # here never stops the activation.
+    # here never stops the activation. After mac-app-util's trampolines: run
+    # before them, the step left 0.1.15 registered anew five seconds later,
+    # while the trampolines were rebuilt.
     home.activation.herdrAppLaunchServices = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin (
-      lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      lib.hm.dag.entryAfter [ "writeBoundary" "trampolineApps" ] ''
         lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
         herdrBundle=${herdrApp}/Applications/Herdr.app
         if [[ -x "$lsregister" ]]; then
