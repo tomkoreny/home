@@ -15,7 +15,10 @@
 #   and a card with its to-do list and running subagents above the reply box.
 #   Its OMP extension, linked into ~/.omp/agent/extensions, keeps what the
 #   agent is doing right now beside the session's log, which the chat shows
-#   under its working spark; OMP loads it when a session starts.
+#   under its working spark, and the size of the session's logs in a label on
+#   OMP's terminal (`herdr-chat.log`, through `hc label`), so the chat on the
+#   other machine reads the log when it grows instead of asking every few
+#   seconds; OMP loads it when a session starts.
 # - omp-resume.py, a user service (a launchd agent on macOS). After a reboot
 #   herdr-core brings each terminal back as a plain shell; the service types
 #   `omp --resume` with the session that ran there. Its docstring has the rules.
