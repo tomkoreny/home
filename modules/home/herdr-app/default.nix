@@ -227,6 +227,30 @@ in
       run ${mergeJson} "$herdrAppHome/programs.json" ${lib.escapeShellArg (builtins.toJSON ownedPrograms)}
     '';
 
+    # macOS starts an app that is asked for by its bundle ID (Raycast asks so)
+    # from the copy LaunchServices prefers, and LaunchServices keeps every
+    # store copy it has seen for as long as the path exists. After the update
+    # to 0.1.18 it preferred 0.1.17, so each restart from Raycast brought the
+    # old app back (November 2026); the Dock and the trampoline name the
+    # store path and were right. So the copies of other versions are taken out
+    # of its database and this one is put in. That database is a cache: the
+    # apps' files stay, a copy that is running keeps running, and a failure
+    # here never stops the activation.
+    home.activation.herdrAppLaunchServices = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin (
+      lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+        herdrBundle=${herdrApp}/Applications/Herdr.app
+        if [[ -x "$lsregister" ]]; then
+          for copy in /nix/store/*-herdr-app-*/Applications/Herdr.app; do
+            [[ -d "$copy" && "$copy" != "$herdrBundle" ]] || continue
+            # It says "failed to scan" for a copy it doesn't hold, which is most of them most of the time.
+            run "$lsregister" -u "$copy" > /dev/null 2>&1 || true
+          done
+          run "$lsregister" -f "$herdrBundle" || true
+        fi
+      ''
+    );
+
     systemd.user.services.herdr-omp-resume = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
       Unit.Description = "Reopen OMP sessions in Herdr app terminals after herdr-core loses them";
       Service = {
