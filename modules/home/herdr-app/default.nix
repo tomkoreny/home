@@ -235,11 +235,15 @@ in
     # store path and were right. So the copies of other versions are taken out
     # of its database and this one is put in. That database is a cache: the
     # apps' files stay, a copy that is running keeps running, and a failure
-    # here never stops the activation. After mac-app-util's trampolines: run
-    # before them, the step left 0.1.15 registered anew five seconds later,
-    # while the trampolines were rebuilt.
+    # here never stops the activation. macOS registers 0.1.15 anew within
+    # seconds of every activation, wherever this step runs, and has ranked it
+    # last each time; 0.1.16 and 0.1.17 stayed out. The step names no other
+    # step to come after: an edge to mac-app-util's trampolineApps pulled the
+    # trampolines ahead of linkGeneration, whose link to this generation's
+    # apps they are built from (they say only that they follow writeBoundary,
+    # and come after it by the order of their names).
     home.activation.herdrAppLaunchServices = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin (
-      lib.hm.dag.entryAfter [ "writeBoundary" "trampolineApps" ] ''
+      lib.hm.dag.entryAfter [ "writeBoundary" ] ''
         lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
         herdrBundle=${herdrApp}/Applications/Herdr.app
         if [[ -x "$lsregister" ]]; then
