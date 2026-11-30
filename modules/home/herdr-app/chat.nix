@@ -27,8 +27,8 @@ stdenvNoCC.mkDerivation {
   src = fetchFromGitHub {
     owner = "tomkoreny";
     repo = "herdr-chat";
-    rev = "3b26cda0ddd8b624575fc796762a81d039c2f7d1";
-    hash = "sha256-lJM0v1yp+x/0YP6AuXk6bm/i2koc2WptKsIALBYjc/o=";
+    rev = "4f5ad4163b511507a79dd3f10952f57ca0da6072";
+    hash = "sha256-LdsosbCDhUgZVpZX86aF9474PvWjgKSHHZvPs39ajGs=";
   };
 
   dontConfigure = true;
