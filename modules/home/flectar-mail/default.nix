@@ -18,14 +18,14 @@
 }:
 let
   cfg = config.tomkoreny.flectar-mail;
-  version = "0.1.0-alpha.7";
+  version = "0.1.0-beta.1";
 
   appimageContents = pkgs.appimageTools.extract {
     pname = "flectar-mail";
     inherit version;
     src = pkgs.fetchurl {
       url = "https://github.com/flectar/mail/releases/download/v${version}/flectar-mail-${version}-linux-x64.AppImage";
-      hash = "sha256-mv8NNbwC5nqT06FEJiSh+wdCs4/abRyCxDzMGl7ySQA=";
+      hash = "sha256-SCx+sa8u2YYX3Nbhkm/qkdrypp/6XhaeZLCkWQegH48=";
     };
   };
 

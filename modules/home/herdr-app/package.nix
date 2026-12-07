@@ -13,17 +13,17 @@
   wayland,
 }:
 let
-  version = "0.1.18";
+  version = "0.1.20";
 
   sources = {
     x86_64-linux = fetchurl {
       url = "https://releases.herdr.dev/app/${version}/herdr-app-linux-x86_64.tar.gz";
-      hash = "sha256-ihHt153UCzSfcobPUZELYuIRNtr48DAFqf0sTcWDD4M=";
+      hash = "sha256-1Supe3KzGeBFe8z5dInL6ltjb9v7+OUHMvt9F8K80tQ=";
     };
 
     aarch64-darwin = fetchurl {
       url = "https://releases.herdr.dev/app/${version}/herdr-app-macos-aarch64.tar.gz";
-      hash = "sha256-/WRrSm2yw+m0cAvn0QFTRAy3mclgsILUq2Cl/WP5Nyo=";
+      hash = "sha256-G2dN7LG9S3VfntuUYwbqHqLly4WU/+zB/p8bhAc+fPs=";
     };
   };
 in

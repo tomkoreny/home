@@ -4,7 +4,7 @@
   fetchurl,
 }:
 let
-  version = "0.1.22";
+  version = "0.1.23";
 
   # Upstream's release builds. nixpkgs builds herdr-core from source but
   # trails the releases (0.1.15 against 0.1.20 in November 2026), and upstream
@@ -12,12 +12,12 @@ let
   sources = {
     x86_64-linux = fetchurl {
       url = "https://releases.herdr.dev/core/${version}/herdr-core-linux-x86_64.tar.gz";
-      hash = "sha256-MFTsOZLOgMVxXXIcqp3O+mBWch0V3BE/R1CvznY7pd8=";
+      hash = "sha256-wneaGD2NrlGD4Io0krf8sk6V1domOGQoNlqISpwCBm0=";
     };
 
     aarch64-darwin = fetchurl {
       url = "https://releases.herdr.dev/core/${version}/herdr-core-macos-aarch64.tar.gz";
-      hash = "sha256-kHmNqt76jRJrkO8Lzb6cfdqcbPvwEaJHBlq12jSPNQ4=";
+      hash = "sha256-QmJ8uTKNGBuAqqgvZOT0BP198S+fjHIyadcgjV6nbQk=";
     };
   };
 in
