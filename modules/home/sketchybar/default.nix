@@ -18,11 +18,12 @@ let
   herdrPackage = inputs.herdr.packages.${pkgs.stdenv.hostPlatform.system}.default;
   providerLogoSources = import ../bar-backends/provider-logos.nix pkgs;
 
-  # SketchyBar takes ARGB hex; these are the Quickshell theme values.
+  # SketchyBar takes ARGB hex; these are the Quickshell theme values, the
+  # accent's three from the shared one.
   theme = {
-    accent = "0xff219fff";
-    accentSurface = "0x33219fff";
-    border = "0x66219fff";
+    accent = common.stylix.accentWithAlpha "0x" "ff";
+    accentSurface = common.stylix.accentWithAlpha "0x" "33";
+    border = common.stylix.accentWithAlpha "0x" "66";
     cardSurface = "0xf21e1e2e";
     muted = "0xfff38ba8";
     subdued = "0xffa6adc8";

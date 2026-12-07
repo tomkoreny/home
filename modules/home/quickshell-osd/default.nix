@@ -15,8 +15,8 @@ let
     systemctl = "${pkgs.systemd}/bin/systemctl";
     output = cfg.output;
     accent = common.stylix.accent;
-    accentSurface = "#33219fff";
-    border = "#66219fff";
+    accentSurface = common.stylix.accentWithAlpha "#" "33";
+    border = common.stylix.accentWithAlpha "#" "66";
     muted = "#f38ba8";
     mutedSurface = "#33f38ba8";
     surface = "#f2181825";

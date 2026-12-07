@@ -237,8 +237,8 @@ let
   themeVars = {
     inherit fontFamily;
     accent = common.stylix.accent;
-    accentSurface = "#33219fff";
-    border = "#66219fff";
+    accentSurface = common.stylix.accentWithAlpha "#" "33";
+    border = common.stylix.accentWithAlpha "#" "66";
     cardSurface = "#f21e1e2e";
     muted = "#f38ba8";
     surface = "#f2181825";

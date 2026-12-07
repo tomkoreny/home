@@ -194,6 +194,10 @@ rec {
     # 7.5:1 on the true-black background but only 2.5:1 on Latte's base, while
     # this reaches 4.7:1. See docs/theming.md.
     accentLight = "#176fb3";
+    # `accent` behind an alpha byte, for the two formats here that take one in
+    # front of the colour: Qt's "#AARRGGBB" (prefix "#") and SketchyBar's
+    # "0xAARRGGBB" (prefix "0x"). `alpha` is two hex digits.
+    accentWithAlpha = prefix: alpha: prefix + alpha + builtins.substring 1 6 stylix.accent;
 
     # Core theme settings (shared across all platforms)
     # Takes no `pkgs`: the scheme is a repo-local file, so evaluating a
