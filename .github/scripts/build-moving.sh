@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
 # Build the packages that move with each scheduled update and that hosts would
-# otherwise be the first to build.
+# otherwise be the first to build: on Linux the NixOS desktop's, on macOS the
+# Mac's (the platform this runs on picks the host).
 #
-# Building the whole system is not practical on a hosted runner: its closure is
-# ~40 GiB and a fresh runner would compile thousands of derivations (NVIDIA
-# driver, JetBrains, ...) every hour. What breaks in practice is narrower:
+# Building the whole system is not practical on a hosted runner: the desktop's
+# closure is ~40 GiB and a fresh runner would compile thousands of derivations
+# (NVIDIA driver, JetBrains, ...) every hour; the Mac's is 2,300 derivations
+# to build and 24 GiB to fetch, on a runner with 14 GB of disk. What breaks in
+# practice is narrower:
 # - source-built flake inputs that change with every lock update and are in no
 #   binary cache: omp (a stale native-addon stamp left every host failing to
 #   upgrade in September 2026) and herdr;
-# - the Linux packages behind the release pins and rolling downloads in
-#   bump-pins.py, which are cheap downloads or small builds;
+# - the packages behind the release pins and rolling downloads in
+#   bump-pins.py, which are cheap downloads or small builds, and which have a
+#   hash per platform: a pin can fetch on Linux and not on macOS;
 # - the Steam skin from modules/home/steam-theme, which follows upstream's
-#   branch and fails to build when upstream renames a variable it overrides;
+#   branch and fails to build when upstream renames a variable it overrides
+#   (Linux only);
 # - the herdr-chat mod from modules/home/herdr-app, whose build loads it in
 #   the Herdr app and fails when a bumped app no longer accepts it.
 # Everything is taken from the host configuration so overrides and `follows`
@@ -22,16 +27,27 @@ nix build --no-link --print-build-logs --impure --expr '
   let
     flake = builtins.getFlake (toString ./.);
     lib = flake.inputs.nixpkgs.lib;
-    tom = flake.nixosConfigurations.nixos.config.home-manager.users.tom;
+    system = builtins.currentSystem;
+    linux = system == "x86_64-linux";
+    host = if linux then flake.nixosConfigurations.nixos else flake.darwinConfigurations.macos;
+    tom = host.config.home-manager.users.tom;
     fromHome = name:
       lib.findFirst (p: lib.getName p == name)
-        (throw "${name} is no longer in tom@nixos home.packages; update build-moving.sh")
+        (throw "${name} is no longer in the home.packages of tom on ${system}; update build-moving.sh")
         tom.home.packages;
   in
   [
     tom.programs.omp.package
-    flake.inputs.herdr.packages.x86_64-linux.default
-    tom.xdg.dataFile."Steam/millennium/themes/adwaita-stylix".source
+    flake.inputs.herdr.packages.${system}.default
     tom.tomkoreny.herdr-app.chatPackage
   ]
-  ++ map fromHome [ "helium-browser" "betterbird" "orca-ide" "komai" "jellyfin-mpv-shim" "moshi-hook" "flectar-mail" "herdr-app" "herdr-core" ]'
+  ++ lib.optional linux tom.xdg.dataFile."Steam/millennium/themes/adwaita-stylix".source
+  ++ map fromHome (
+    [ "betterbird" "komai" "herdr-app" "herdr-core" ]
+    ++ (
+      if linux then
+        [ "helium-browser" "orca-ide" "jellyfin-mpv-shim" "moshi-hook" "flectar-mail" ]
+      else
+        [ "mtplx" ]
+    )
+  )'

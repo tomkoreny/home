@@ -1,0 +1,114 @@
+name: Build macOS packages
+
+# The update workflow builds the packages that move with each update on Linux
+# only: its ubuntu runner can instantiate the Mac's configuration but not build
+# it. A pin whose macOS download or build broke was first met by the Mac
+# itself, at its next automatic upgrade, and only while it was switched on.
+# This builds the Mac's share of those packages (build-moving.sh) for every
+# commit that reaches main and keeps one issue open while they fail.
+#
+# It gates nothing: the commit is already on main when this runs, and the Mac
+# still stays on its generation when its own build fails. It also builds
+# packages, not the system, and runs no activation: a Home Manager activation
+# step that only fails on macOS still shows up at the switch on the Mac.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+  # The update workflow pushes with its job's own token, and GitHub starts no
+  # `push` run for such a push. Its commits arrive here when it completes.
+  workflow_run:
+    workflows: [Update flake inputs]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+# A push and the update workflow's completion can name the same commit: the
+# second run waits for the first, then finds its verdict and builds nothing.
+concurrency:
+  group: darwin-build-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  # One verdict per commit. The update workflow completes every hour, mostly
+  # without having pushed anything, and a macOS runner is not worth starting to
+  # find that out. A run started by hand always builds.
+  decide:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+    steps:
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          build=true
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+            # Earlier runs for this commit that built it, or that skipped the
+            # build because one before them had. A list that can't be read
+            # counts as none: building twice costs less than not at all.
+            verdicts="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow darwin-build.yml \
+              --commit "$GITHUB_SHA" --status completed --json databaseId,conclusion \
+              --jq "map(select(.databaseId != $GITHUB_RUN_ID and (.conclusion == \"success\" or .conclusion == \"failure\"))) | length")" || verdicts=0
+            if [ "$verdicts" != 0 ]; then
+              build=false
+            fi
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: decide
+    if: needs.decide.outputs.build == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The same Nix as the update workflow, so both judge a lock alike.
+      - uses: cachix/install-nix-action@a49548c11d9846ad46ecc0115273879b045f001c # v31.10.7
+        with:
+          install_url: https://releases.nixos.org/nix/nix-2.31.3/install
+
+      - name: Build moving packages
+        run: .github/scripts/build-moving.sh
+
+      # As in the update workflow: an open issue means "failing now".
+      - name: Close failure issue
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: macOS packages are failing to build
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue list --state open --json number,title \
+            --jq "map(select(.title == \"$TITLE\")) | .[].number" |
+            while read -r number; do
+              gh issue close "$number" --comment "Passing again: $RUN_URL"
+            done
+
+      - name: Report failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: macOS packages are failing to build
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          existing="$(gh issue list --state open --json number,title \
+            --jq "map(select(.title == \"$TITLE\")) | .[0].number // empty")"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "Still failing at $GITHUB_SHA: $RUN_URL"
+            exit 0
+          fi
+          gh issue create --title "$TITLE" --body-file - <<EOF
+          The packages that move with each update no longer build on macOS, so the Mac's
+          automatic upgrade fails at the same point and it stays on its last generation
+          until this passes.
+
+          First failing commit: $GITHUB_SHA
+          First failing run: $RUN_URL
+          EOF
