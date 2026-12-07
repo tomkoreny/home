@@ -1,8 +1,8 @@
 # Desktop setup notes
 
 Quick reference for the Hyprland desktop tweaks. Changes live in
-`modules/home/hyprland/`, `modules/home/mako/`, and
-`homes/x86_64-linux/tom@nixos/default.nix`.
+`modules/home/hyprland/`, `modules/home/quickshell-bar/` (the bar, launcher,
+and notifications), and `homes/x86_64-linux/tom@nixos/default.nix`.
 
 > Pretty version: open `docs/reference.html` in a browser.
 
@@ -28,12 +28,12 @@ keybind decision:
 | ----------------------- | --------------------------------------------------- |
 | `Super + B`             | Launch Helium browser                               |
 | `Super + D`             | Proofread selection & rewrite with Czech diacritics |
-| `Super + Shift + V`     | Clipboard history (cliphist via wofi)               |
+| `Super + Shift + V`     | Clipboard history (cliphist in the Quickshell launcher) |
 | `Super + Shift + M`     | Play a copied YouTube/Twitch link in mpv             |
 | `Alt + Shift + M`       | Hand off the current browser video to mpv            |
 | `Print`                 | Screenshot a region (saved + copied)                |
-| `Super + Print`         | Screenshot the whole monitor                        |
-| `Super + Shift + Print` | Screenshot the active window                        |
+| `Super + Print`         | Screenshot a whole monitor (click to pick it)       |
+| `Super + Shift + Print` | Screenshot a window (click to pick it)              |
 
 Screenshots use **hyprshot** (→ `~/Pictures` + clipboard). Clipboard history
 uses **cliphist**.
