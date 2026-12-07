@@ -30,12 +30,13 @@ let
   # half-validated. Operating on the same checkout nh uses means "what's
   # running" is "what you edit".
   #
-  # Each finished run's outcome lands in statusFile in the same shape as the
-  # NixOS recorder (systems/x86_64-linux/nixos), and SketchyBar shows a warning
-  # when the last run failed or none has finished for a day. Skipped runs
-  # (dirty checkout, no network) are not recorded, so a checkout left dirty or
-  # a Mac kept offline surfaces through that staleness check instead of
-  # flashing as a failure.
+  # Each finished run's outcome, with the commit it was for, lands in
+  # statusFile in the same shape as the NixOS recorder
+  # (systems/x86_64-linux/nixos), and SketchyBar shows a warning when the last
+  # run failed, none has finished for a day, or there is no record at all two
+  # hours after boot. Skipped runs (no checkout, dirty checkout, no network)
+  # are not recorded, so a checkout left dirty or a Mac kept offline surfaces
+  # through those checks instead of flashing as a failure.
   upgradeScript = pkgs.writeShellScriptBin "darwin-auto-upgrade" ''
     set -euo pipefail
     export PATH="${
@@ -96,10 +97,13 @@ let
     done
 
     record_status() {
-      local state=${lib.escapeShellArg statusFile} status=$1 now last_success error="" result=success
+      local state=${lib.escapeShellArg statusFile} status=$1 now last_success error="" result=success revision
       mkdir -p "$(dirname "$state")"
       now="$(date +%s)"
       last_success="$(jq -r '.lastSuccessAt // 0' "$state" 2>/dev/null || echo 0)"
+      # update-home.sh prints "At revision <sha>" once its pull has succeeded;
+      # a run that stopped before that, the pull included, records null.
+      revision="$(sed -nE '/^At revision [0-9a-f]{40}$/{s/^At revision //p;q;}' "$run_log")"
       if [ "$status" -eq 0 ]; then
         last_success="$now"
       else
@@ -115,7 +119,9 @@ let
         --arg error "$error" \
         --argjson finishedAt "$now" \
         --argjson lastSuccessAt "$last_success" \
-        '{result: $result, error: $error, finishedAt: $finishedAt, lastSuccessAt: $lastSuccessAt}' \
+        --arg revision "$revision" \
+        '{result: $result, error: $error, finishedAt: $finishedAt, lastSuccessAt: $lastSuccessAt,
+          revision: (if $revision == "" then null else $revision end)}' \
         > "$state.tmp"
       mv "$state.tmp" "$state"
     }

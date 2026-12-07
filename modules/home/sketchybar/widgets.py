@@ -824,15 +824,44 @@ def ago(timestamp: float, now: float) -> str:
     return f"{hours // 24} days ago"
 
 
+def boot_time() -> float:
+    """When this Mac booted, in seconds since the epoch; 0 when unknown."""
+    result = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.boottime"], capture_output=True, text=True, check=False)
+    match = re.search(r"\bsec = (\d+)", result.stdout)
+    return float(match.group(1)) if match else 0.0
+
+
+def revision_text(status: dict) -> str:
+    """The commit a run was for, worded like UnitStatusService.qml.
+
+    A record from before the recorders named one has no `revision` field and
+    shows none; a null field means the run stopped before it resolved one.
+    """
+    if "revision" not in status:
+        return ""
+    revision = status["revision"]
+    return f"revision {revision[:7]}" if isinstance(revision, str) and revision else "revision unknown"
+
+
 def status_warning(
-    item: str, args: list[str], *, status_path: str, log_path: str, title: str, stale_seconds: int, before_first_run: bool
+    item: str,
+    args: list[str],
+    *,
+    status_path: str,
+    log_path: str,
+    title: str,
+    stale_seconds: int,
+    before_first_run: bool,
+    missing_grace_seconds: int = 0,
 ) -> None:
     """A warning that stays hidden while a scheduled job is fine, as in the Quickshell bar.
 
     `item` names the bar item and is the word on it: `<item>` when the last run
     failed, `no <item>` when none has finished for `stale_seconds`. The job
     records each finished run in `status_path`; one that has never finished
-    counts as stale only with `before_first_run`.
+    counts as stale only with `before_first_run`. Without it, a missing or
+    unreadable record also shows `no <item>` once the Mac has been up for
+    `missing_grace_seconds`, and stays hidden at 0.
     """
     if args[:1] == ["row"]:
         detach(["ghostty", "-e", "/usr/bin/less", "+G", log_path])
@@ -846,12 +875,17 @@ def status_warning(
     finished = status.get("finishedAt") or 0
     failed = finished > 0 and status.get("result") != "success"
     stale = now - finished > stale_seconds if finished > 0 else before_first_run
-    visible = failed or stale
+    # Counted from boot: the job cannot report before the Mac is up, and this
+    # script keeps no clock of its own between runs.
+    booted = boot_time() if finished <= 0 and not stale and missing_grace_seconds > 0 else 0
+    unreported = booted > 0 and now - booted > missing_grace_seconds
+    visible = failed or stale or unreported
+    revision = revision_text(status)
 
     # Retries fail the same way run after run; notify once per failure streak.
     notified = cache_path(f"{item}-notified")
     if failed and not notified.exists():
-        notify(f"{title} failed", status.get("error") or "")
+        notify(f"{title} failed", " · ".join(filter(None, [revision, status.get("error") or ""])))
         notified.touch()
     elif not failed:
         notified.unlink(missing_ok=True)
@@ -862,23 +896,32 @@ def status_warning(
     opened = toggle_popup(item) if args[:1] == ["click"] else popup_open(item)
     if not opened or not visible:
         return
+    revision_suffix = f" · {revision}" if revision else ""
+    last_success = {"label": f"Last successful {item} · {ago(status.get('lastSuccessAt') or 0, now)}", "color": COLOR["subdued"]}
     if failed:
         rows = [
-            {"label": f"{title} failed · {ago(finished, now)}", "color": COLOR["muted"]},
+            {"label": f"{title} failed · {ago(finished, now)}{revision_suffix}", "color": COLOR["muted"]},
             {"label": (status.get("error") or "")[:120]},
+            last_success,
+        ]
+    elif stale:
+        rows = [
+            {"label": f"{title} has not run · last run {ago(finished, now)}{revision_suffix}", "color": COLOR["muted"]},
+            last_success,
         ]
     else:
-        rows = [{"label": f"{title} has not run · last run {ago(finished, now)}", "color": COLOR["muted"]}]
-    rows += [
-        {"label": f"Last successful {item} · {ago(status.get('lastSuccessAt') or 0, now)}", "color": COLOR["subdued"]},
-        {"label": f"Open the {item} log", "click": row_command(item, "row")},
-    ]
+        rows = [
+            {"label": f"{title} has not reported at all · booted {ago(booted, now)}", "color": COLOR["muted"]},
+            {"label": f"Skipped runs leave no record; see {log_path}"},
+        ]
+    rows.append({"label": f"Open the {item} log", "click": row_command(item, "row")})
     rebuild_popup(item, rows)
 
 
 def upgrade(args: list[str]) -> None:
     """The agent runs every 30 minutes; a day without a finished run means it
-    has stalled, as on Linux."""
+    has stalled, as on Linux. Runs it skips write no record, so having none at
+    all two hours after boot means it has not got through a single one."""
     status_warning(
         "upgrade",
         args,
@@ -887,6 +930,7 @@ def upgrade(args: list[str]) -> None:
         title="macOS auto-upgrade",
         stale_seconds=24 * 60 * 60,
         before_first_run=False,
+        missing_grace_seconds=2 * 60 * 60,
     )
 
 

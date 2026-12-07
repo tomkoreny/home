@@ -221,9 +221,10 @@ in
         ];
       };
 
-      # Same shape as /var/lib/nixos-upgrade-status/status.json, and read by
-      # the Quickshell bar the same way, so a failing or missing backup is
-      # visible instead of silently leaving the last snapshot to age.
+      # The shape of /var/lib/nixos-upgrade-status/status.json without its
+      # revision, and read by the Quickshell bar the same way, so a failing or
+      # missing backup is visible instead of silently leaving the last
+      # snapshot to age.
       postStop = lib.mkAfter ''
         state=${stateDir}/status.json
         now=$(date +%s)

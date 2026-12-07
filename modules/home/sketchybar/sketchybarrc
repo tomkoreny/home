@@ -182,8 +182,9 @@ add_separator herdr
 sketchybar --add item herdr right \
   --set herdr update_freq=2 script="$plugin herdr" click_script="$plugin herdr click"
 
-# Shown only when the macOS auto-upgrade failed or stalled, like the NixOS
-# upgrade warning at the left end of the Quickshell status island.
+# Shown only when the macOS auto-upgrade failed, stalled or never reported,
+# like the NixOS upgrade warning at the left end of the Quickshell status
+# island.
 add_separator upgrade
 sketchybar --set sep.upgrade drawing=off \
   --add item upgrade right \

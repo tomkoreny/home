@@ -63,7 +63,7 @@ follows:
 
 | Widget | Display | Interaction |
 | --- | --- | --- |
-| NixOS upgrade | Red `upgrade` when the last hourly auto-upgrade failed, or `no upgrade` when none has finished for 24 hours; hidden otherwise | Click to open the `nixos-upgrade.service` journal; hover for the first Nix error and the time of the last successful upgrade. |
+| NixOS upgrade | Red `upgrade` when the last hourly auto-upgrade failed, or `no upgrade` when none has finished for 24 hours or no status record exists three hours after boot; hidden otherwise | Click to open the `nixos-upgrade.service` journal; hover for the first Nix error, the revision the run was for, and the time of the last successful upgrade. |
 | Desktop backup | Red `backup` when the last nightly restic backup failed, or `no backup` when none has finished for 50 hours; hidden otherwise | Click to open the `restic-backups-desktop.service` journal; hover for the first error and the time of the last successful backup. |
 | Herdr | Working-agent count and blocked count | Click to open the Herdr launcher mode; hover for the full working/blocked/idle summary. |
 | Timers | Remaining time for the next running timer and `+N` for additional timers | Click to open the timer popup. |
@@ -88,6 +88,15 @@ rewrites after every run: `/var/lib/nixos-upgrade-status/status.json` (see
 (see `modules/nixos/desktop-backup`). The files are checked once a minute. A new
 failure streak also sends one critical desktop notification; later failures of
 the same streak stay quiet.
+
+The upgrade record also names the commit the run was for as `revision`: the
+full SHA of `main` the run resolved, or `null` when the run stopped before it
+resolved one. The tooltip and the failure notification show its first seven
+characters, or `revision unknown` for `null`; a record written before the field
+existed shows no revision. A missing or unreadable upgrade record stays hidden
+for three hours after boot, then shows `no upgrade` with the same weight as a
+stale record and, like it, without a notification. The backup widget still
+hides a missing record.
 
 ## Launcher
 
@@ -398,8 +407,8 @@ nix shell --impure --expr 'with import <nixpkgs> {}; python3.withPackages (p: [ 
 
 ## Notifications
 
-Quickshell is the notification server while the bar module is enabled; the Mako
-module is disabled in that configuration.
+Quickshell is the notification server while the bar module is enabled; with the
+module disabled, this configuration runs no notification server.
 
 Normal banners appear at the top right of the primary output for seven seconds.
 Hover pauses that timeout. Critical banners remain until dismissed, and up to
@@ -482,7 +491,7 @@ Every item runs
 
 | Item | Popup rows | Row actions |
 | --- | --- | --- |
-| upgrade | shown only when the last auto-upgrade run failed (`upgrade`) or none has finished for 24 hours (`no upgrade`): age, first error line, last success, `Open the upgrade log` | opens `~/Library/Logs/auto-upgrade.log` in `less` in Ghostty |
+| upgrade | shown only when the last auto-upgrade run failed (`upgrade`), or none has finished for 24 hours or no status record exists two hours after boot (`no upgrade`): age and revision, first error line, last success, `Open the upgrade log`; without a record, a pointer to the log instead | opens `~/Library/Logs/auto-upgrade.log` in `less` in Ghostty |
 | backup | shown only when the last backup run failed or left files out (`backup`) or none has finished for a week, or yet (`no backup`): age, first error line, last success, `Open the backup log` | opens `/var/log/mac-backup.log` in `less` in Ghostty |
 | herdr | the count covers the Herdr TUI and the Herdr app; one row per TUI pane (workspace, agent, status, title) and per Herdr app terminal (machine, space and tab, program, status) | a pane opens with `herdr-view` in Ghostty; an app terminal is shown in the Herdr app, which comes forward |
 | timers | `New timer…` (native text dialog, `20m pasta`), then each timer with its remaining time | click pauses or resumes, right-click cancels |
@@ -494,11 +503,16 @@ Timer expiry, newly assigned work issues, and the first failure of an
 auto-upgrade streak use macOS notifications through `osascript`. The upgrade
 item reads `~/.local/state/auto-upgrade/status.json`, which the
 `org.nixos.auto-upgrade` agent (`modules/darwin/auto-upgrade`) writes after
-every finished run in the same shape as the NixOS recorder. Runs it skips are
-not recorded: a checkout with local changes, or no route to GitHub after about
-two minutes of retrying, which is what a wake from sleep looks like before the
-network is back. A checkout left dirty or a Mac kept offline therefore shows
-up as `no upgrade` after a day. The agent is scheduled at minutes
+every finished run in the same shape as the NixOS recorder, including the
+`revision` field. The agent takes it from the `At revision <sha>` line that
+`scripts/update-home.sh` prints once its pull has succeeded; a run that failed
+before that, the pull included, records `null`. Runs it skips are not
+recorded: no checkout, a checkout with local changes, or no route to GitHub
+after about two minutes of retrying, which is what a wake from sleep looks like
+before the network is back. A checkout left dirty or a Mac kept offline
+therefore shows up as `no upgrade` after a day, or two hours after boot when
+no record has ever been written; that popup points at the log, where skipped
+runs leave their reason. The agent is scheduled at minutes
 0 and 30 of each hour with `StartCalendarInterval`. On this macOS 27 host,
 `StartInterval` agents stayed at `pended nondemand spawn = interval` without
 running; a side-by-side calendar-scheduled probe ran three times. The agent

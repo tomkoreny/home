@@ -92,6 +92,10 @@ if [[ "${UPDATE_HOME_PHASE:-pull}" == "pull" ]]; then
 		exit 1
 	fi
 
+	# The macOS auto-upgrade agent (modules/darwin/auto-upgrade) reads this
+	# line from the output to record which commit its run was for.
+	echo "At revision $(git rev-parse HEAD)"
+
 	if [[ "$switch_config" == true && "$(git rev-parse HEAD)" == "$(cat "$applied_revision_file" 2>/dev/null)" ]]; then
 		echo "Already on the latest validated configuration."
 		exit 0

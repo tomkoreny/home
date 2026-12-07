@@ -135,7 +135,10 @@ in
   # Let later scheduled updates retry instead of waiting forever on a stuck build.
   # Every run's outcome lands in /var/lib/nixos-upgrade-status/status.json,
   # which the Quickshell bar reads so a failing or stalled upgrade is visible
-  # instead of silently leaving the system on an old generation.
+  # instead of silently leaving the system on an old generation. The record
+  # names the commit the run was for, taken from the "upgrading to" line the
+  # script above logs once it has resolved main; a run that stopped before
+  # that line records the revision as null.
   systemd.services.nixos-upgrade.serviceConfig = {
     TimeoutStartSec = "2h";
     StateDirectory = "nixos-upgrade-status";
@@ -154,6 +157,8 @@ in
       now="$(date +%s)"
       last_success="$(jq -r '.lastSuccessAt // 0' "$state" 2>/dev/null || echo 0)"
       error=""
+      revision="$(journalctl --no-pager -o cat _SYSTEMD_INVOCATION_ID="$INVOCATION_ID" \
+        | sed -nE '/^upgrading to [0-9a-f]{40}$/{s/^upgrading to //p;q;}')"
       if [ "$SERVICE_RESULT" = success ]; then
         last_success="$now"
       else
@@ -168,7 +173,9 @@ in
         --arg error "$error" \
         --argjson finishedAt "$now" \
         --argjson lastSuccessAt "$last_success" \
-        '{result: $result, error: $error, finishedAt: $finishedAt, lastSuccessAt: $lastSuccessAt}' \
+        --arg revision "$revision" \
+        '{result: $result, error: $error, finishedAt: $finishedAt, lastSuccessAt: $lastSuccessAt,
+          revision: (if $revision == "" then null else $revision end)}' \
         > "$state.tmp"
       mv "$state.tmp" "$state"
     '';

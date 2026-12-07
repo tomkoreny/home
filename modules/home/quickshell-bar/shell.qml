@@ -399,6 +399,9 @@ ShellRoot {
     }
     UnitStatusService {
         id: upgradeStatus
+        // The timer is hourly with up to ten minutes of jitter, so three hours
+        // after boot without any record means the upgrade has never reported.
+        missingGraceSeconds: 3 * 60 * 60
     }
     UnitStatusService {
         id: backupStatus

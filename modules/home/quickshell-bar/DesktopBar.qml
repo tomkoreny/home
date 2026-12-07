@@ -102,7 +102,9 @@ PanelWindow {
             spacing: 3
 
             // One indicator per watched unit. Each stays hidden until its unit
-            // fails or stops reporting.
+            // fails or stops reporting, or, where the service sets a grace
+            // period, has not reported at all that long after boot; the last
+            // two both read `no <label>`.
             Repeater {
                 model: [
                     { service: upgradeStatusService, label: "upgrade" },
