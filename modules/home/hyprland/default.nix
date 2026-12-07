@@ -14,8 +14,7 @@
 }:
 let
   hyprlandPackage = inputs.hyprland.packages.${pkgs.stdenv.hostPlatform.system}.hyprland;
-  desktopBarService =
-    if config.tomkoreny.quickshell-bar.enable then "quickshell-bar.service" else "waybar.service";
+  desktopBarService = "quickshell-bar.service";
   cameraLauncherCommand = "qs -c tom-bar ipc call launcher cameras";
   clipboardLauncherCommand = "qs -c tom-bar ipc call launcher clipboard";
   todoManagerCommand = "qs -c tom-bar ipc call todos toggle";

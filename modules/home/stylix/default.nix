@@ -27,7 +27,6 @@ in
         }
         // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           cursor = common.stylix.cursor pkgs;
-          targets.waybar.font = "sansSerif";
           # These Linux profiles run on NixOS even when evaluated standalone,
           # where Stylix cannot infer that from a nixosConfig argument.
           targets.qt.enable = true;

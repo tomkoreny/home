@@ -179,8 +179,8 @@ let
     }
 
     play() {
-      # Title the window after the camera so Hyprland window rules and the
-      # waybar window module show something meaningful instead of the URL
+      # Title the window after the camera so Hyprland window rules and anything
+      # that lists windows show something meaningful instead of the URL
       # (which contains the stream token). $3, when set, is the grid slot
       # index: it makes the title unique so the placement pass below can find
       # this exact window, and the "CameraGrid" prefix is what the float
@@ -230,7 +230,7 @@ let
       return 1
     }
 
-    # Logical geometry of the focused monitor, minus reserved space (waybar).
+    # Logical geometry of the focused monitor, minus reserved space (the bar).
     # Falls back to empty, in which case the grid degrades to plain tiling.
     monitor_box() {
       command -v hyprctl >/dev/null 2>&1 || return 1
