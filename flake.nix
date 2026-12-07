@@ -214,7 +214,6 @@
         ++ homeModules;
 
       nixosModules = [
-        inputs.hyprland.nixosModules.default
         inputs.stylix.nixosModules.stylix
         inputs.lanzaboote.nixosModules.lanzaboote
         home-manager.nixosModules.home-manager
