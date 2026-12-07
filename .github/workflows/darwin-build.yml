@@ -10,7 +10,10 @@ name: Build macOS packages
 # It gates nothing: the commit is already on main when this runs, and the Mac
 # still stays on its generation when its own build fails. It also builds
 # packages, not the system, and runs no activation: a Home Manager activation
-# step that only fails on macOS still shows up at the switch on the Mac.
+# step that only fails on macOS still shows up at the switch on the Mac. And
+# it starts from an empty store, so it also fails for what the Mac never
+# fetches again: a flake input whose file upstream replaced behind the locked
+# hash (Apple's SF-Pro.dmg, December 2026).
 on:
   push:
     branches: [main]
@@ -30,15 +33,18 @@ permissions:
   issues: write
 
 # A push and the update workflow's completion can name the same commit: the
-# second run waits for the first, then finds its verdict and builds nothing.
+# second run waits for the first, then builds nothing if the first passed.
 concurrency:
   group: darwin-build-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
-  # One verdict per commit. The update workflow completes every hour, mostly
-  # without having pushed anything, and a macOS runner is not worth starting to
-  # find that out. A run started by hand always builds.
+  # A commit that has passed is not built again. The update workflow completes
+  # every hour, mostly without having pushed anything, and a macOS runner is
+  # not worth starting to find that out. A commit that failed is built again
+  # each time: a run that skips its build ends green, so skipping after a
+  # failure would leave the commit's latest run saying it passed. A run started
+  # by hand always builds.
   decide:
     runs-on: ubuntu-latest
     outputs:
@@ -50,13 +56,15 @@ jobs:
         run: |
           build=true
           if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
-            # Earlier runs for this commit that built it, or that skipped the
-            # build because one before them had. A list that can't be read
-            # counts as none: building twice costs less than not at all.
-            verdicts="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow darwin-build.yml \
-              --commit "$GITHUB_SHA" --status completed --json databaseId,conclusion \
-              --jq "map(select(.databaseId != $GITHUB_RUN_ID and (.conclusion == \"success\" or .conclusion == \"failure\"))) | length")" || verdicts=0
-            if [ "$verdicts" != 0 ]; then
+            # Earlier runs for this commit that ended green: ones that built
+            # it, and ones that skipped the build because one before them had,
+            # so a green run always goes back to a build that passed. A list
+            # that can't be read counts as none: building twice costs less
+            # than not at all.
+            passed="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow darwin-build.yml \
+              --commit "$GITHUB_SHA" --status success --json databaseId \
+              --jq "map(select(.databaseId != $GITHUB_RUN_ID)) | length")" || passed=0
+            if [ "$passed" != 0 ]; then
               build=false
             fi
           fi
@@ -105,9 +113,9 @@ jobs:
             exit 0
           fi
           gh issue create --title "$TITLE" --body-file - <<EOF
-          The packages that move with each update no longer build on macOS, so the Mac's
-          automatic upgrade fails at the same point and it stays on its last generation
-          until this passes.
+          The packages that move with each update do not build on a macOS runner with an
+          empty store. The Mac's automatic upgrade fails at the same point, and stays on
+          its last generation, unless what failed is something it still has in its store.
 
           First failing commit: $GITHUB_SHA
           First failing run: $RUN_URL
