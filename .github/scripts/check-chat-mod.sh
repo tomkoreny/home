@@ -3,11 +3,12 @@
 # `herdr-app check` does for any mod. macOS only.
 #
 # On Linux the mod's own Nix build runs this check
-# (modules/home/herdr-app/chat.nix). On macOS it cannot: `herdr-app check`
-# hands the check to a launchd job in the caller's GUI session, and a Nix
-# build user has none. The account a hosted macOS runner works under has one,
-# and so has a person at the Mac, so the check runs here, outside the build,
-# with the app and the mod that the Mac's configuration names.
+# (modules/home/herdr-app/chat.nix). On macOS it does not: `herdr-app check`
+# hands the check to a launchd job in the caller's GUI session, a Nix build
+# user has none, and the fallback the app then takes hung in one of two
+# builds. The account a hosted macOS runner works under has that session, and
+# so has a person at the Mac, so the check runs here, outside the build, with
+# the app and the mod that the Mac's configuration names.
 set -euo pipefail
 
 built() {

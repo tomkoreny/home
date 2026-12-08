@@ -52,10 +52,12 @@ stdenvNoCC.mkDerivation {
   # only, which is where CI builds it before a pin is pushed: on macOS
   # `herdr-app check` hands the check to a launchd job in the user's GUI
   # session, a Nix build user has no such session, and the fallback, checking
-  # in the build's own process, never returned on a hosted macOS runner
-  # (0.1.20, December 2026: no output for 78 minutes, until the job was
-  # cancelled). There the check runs outside the build, as the runner's own
-  # account: .github/scripts/check-chat-mod.sh. On Linux the app needs a font
+  # in the build's own process, hung in one of two builds on a hosted macOS
+  # runner (0.1.20, December 2026: one passed in two seconds, the other
+  # printed nothing for 78 minutes, until the job was cancelled). A check that
+  # may never return has no place in a build nobody watches. In CI the macOS
+  # check runs outside the build instead, as the runner's own account:
+  # .github/scripts/check-chat-mod.sh. On Linux the app needs a font
   # to start, and the sandbox has none. It writes its type files beside a mod
   # it loads, so it gets a copy.
   doInstallCheck = stdenvNoCC.hostPlatform.isLinux;
