@@ -54,10 +54,10 @@ stdenvNoCC.mkDerivation {
   # session, a Nix build user has no such session, and the fallback, checking
   # in the build's own process, never returned on a hosted macOS runner
   # (0.1.20, December 2026: no output for 78 minutes, until the job was
-  # cancelled). The mod is the same files on both systems and bump-pins.py
-  # moves the app's two builds as one version, so the Linux check stands for
-  # both. On Linux the app needs a font to start, and the sandbox has none. It
-  # writes its type files beside a mod it loads, so it gets a copy.
+  # cancelled). There the check runs outside the build, as the runner's own
+  # account: .github/scripts/check-chat-mod.sh. On Linux the app needs a font
+  # to start, and the sandbox has none. It writes its type files beside a mod
+  # it loads, so it gets a copy.
   doInstallCheck = stdenvNoCC.hostPlatform.isLinux;
   nativeInstallCheckInputs = [ herdr-app ];
   installCheckPhase = ''

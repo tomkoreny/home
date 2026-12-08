@@ -5,7 +5,8 @@ name: Build macOS packages
 # it. A pin whose macOS download or build broke was first met by the Mac
 # itself, at its next automatic upgrade, and only while it was switched on.
 # This builds the Mac's share of those packages (build-moving.sh) for every
-# commit that reaches main and keeps one issue open while they fail.
+# commit that reaches main, loads the chat mod in the Mac's build of the Herdr
+# app (check-chat-mod.sh), and keeps one issue open while either fails.
 #
 # It gates nothing: the commit is already on main when this runs, and the Mac
 # still stays on its generation when its own build fails. It also builds
@@ -81,6 +82,12 @@ jobs:
       - uses: cachix/install-nix-action@a49548c11d9846ad46ecc0115273879b045f001c # v31.10.7
         with:
           install_url: https://releases.nixos.org/nix/nix-2.31.3/install
+
+      # The mod's Nix build loads it in the app on Linux only (chat.nix says
+      # why), so the Mac's build of the app meets the mod here. First, because
+      # the builds below take hours.
+      - name: Load the chat mod in the Herdr app
+        run: .github/scripts/check-chat-mod.sh
 
       - name: Build moving packages
         run: .github/scripts/build-moving.sh
