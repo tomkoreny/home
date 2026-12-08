@@ -48,11 +48,17 @@ stdenvNoCC.mkDerivation {
   '';
 
   # The app loads the mod once, without a window. A Herdr release that drops
-  # something the mod imports fails here instead of in the chat view: in CI for
-  # the Linux build, on the Mac when it builds its own. On Linux the app needs
-  # a font to start, and the sandbox has none. It writes its type files beside
-  # a mod it loads, so it gets a copy.
-  doInstallCheck = true;
+  # something the mod imports fails here instead of in the chat view. On Linux
+  # only, which is where CI builds it before a pin is pushed: on macOS
+  # `herdr-app check` hands the check to a launchd job in the user's GUI
+  # session, a Nix build user has no such session, and the fallback, checking
+  # in the build's own process, never returned on a hosted macOS runner
+  # (0.1.20, December 2026: no output for 78 minutes, until the job was
+  # cancelled). The mod is the same files on both systems and bump-pins.py
+  # moves the app's two builds as one version, so the Linux check stands for
+  # both. On Linux the app needs a font to start, and the sandbox has none. It
+  # writes its type files beside a mod it loads, so it gets a copy.
+  doInstallCheck = stdenvNoCC.hostPlatform.isLinux;
   nativeInstallCheckInputs = [ herdr-app ];
   installCheckPhase = ''
     runHook preInstallCheck

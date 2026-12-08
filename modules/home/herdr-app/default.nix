@@ -171,7 +171,7 @@ in
       type = lib.types.package;
       default = pkgs.callPackage ./chat.nix { herdr-app = herdrApp; };
       defaultText = lib.literalExpression "pkgs.callPackage ./chat.nix { }";
-      description = "The herdr-chat layout and mod copied into the app's home. Building it loads the mod in the packaged app.";
+      description = "The herdr-chat layout and mod copied into the app's home. Building it on Linux loads the mod in the packaged app.";
     };
   };
 

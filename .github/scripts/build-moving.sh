@@ -17,8 +17,10 @@
 # - the Steam skin from modules/home/steam-theme, which follows upstream's
 #   branch and fails to build when upstream renames a variable it overrides
 #   (Linux only);
-# - the herdr-chat mod from modules/home/herdr-app, whose build loads it in
-#   the Herdr app and fails when a bumped app no longer accepts it.
+# - the herdr-chat mod from modules/home/herdr-app, whose Linux build loads
+#   it in the Herdr app and fails when a bumped app no longer accepts it
+#   (Linux only: on macOS its build is a copy of the same files, chat.nix
+#   says why).
 # Everything is taken from the host configuration so overrides and `follows`
 # match exactly what the hosts build.
 set -euo pipefail
@@ -39,9 +41,11 @@ nix build --no-link --print-build-logs --impure --expr '
   [
     tom.programs.omp.package
     flake.inputs.herdr.packages.${system}.default
+  ]
+  ++ lib.optionals linux [
+    tom.xdg.dataFile."Steam/millennium/themes/adwaita-stylix".source
     tom.tomkoreny.herdr-app.chatPackage
   ]
-  ++ lib.optional linux tom.xdg.dataFile."Steam/millennium/themes/adwaita-stylix".source
   ++ map fromHome (
     [ "betterbird" "komai" "herdr-app" "herdr-core" ]
     ++ (
