@@ -16,17 +16,17 @@ let
   # falls behind stops being fetchable at all: bb24 now 404s. Bump this in step
   # with https://www.betterbird.eu/downloads/ rather than waiting for a rebuild
   # to fail on a dead URL.
-  version = "153.8.0esr-bb14";
+  version = "153.9.0esr-bb15";
 
   sources = {
     x86_64-linux = fetchurl {
       url = "https://www.betterbird.eu/downloads/LinuxArchive/betterbird-${version}.en-US.linux-x86_64.tar.xz";
-      hash = "sha256-mJVp7tUip2eSoYFoHIyqqs7hhVmbD1uMT/Wk/p2SEpI=";
+      hash = "sha256-4ApGMELKvFsSlmlTkwKqX/ohtNEXBdNwnolZzXAPGW4=";
     };
 
     aarch64-darwin = fetchurl {
       url = "https://www.betterbird.eu/downloads/MacDiskImage/betterbird-${version}.en-US.mac-arm64.dmg";
-      hash = "sha256-Ff2yKHAWJgK6TOeSon/hACEW4zqfGyZnnvWd2HX546o=";
+      hash = "sha256-m2MCurvdCYgUX6Pp0JnRFJqrfp4SrVfrzXJcpMmtWg8=";
     };
   };
 
