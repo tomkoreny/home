@@ -313,6 +313,21 @@ in
         publish-addresses = true;
         publish-workstation = true;
       };
+      # avahi 0.8 reads back the probes it sends. A probe still queued for an
+      # address record that has just been withdrawn then looks like another
+      # host claiming the name, and the daemon renames itself to nixos-2.
+      # Every boot withdraws one: the link-local AAAA record gives way to the
+      # global address about 1.4 s after link-up. Probing normally ends before
+      # that, but avahi's timers follow the wall clock, so it runs longer
+      # whenever NTP steps the clock back in between. A probe from one of our
+      # own addresses is never a competing claim; do not treat it as one.
+      package = pkgs.avahi.overrideAttrs (old: {
+        postPatch = (old.postPatch or "") + ''
+          substituteInPlace avahi-core/server.c --replace-fail \
+            'incoming_probe(s, record, i);' \
+            'if (port != AVAHI_MDNS_PORT || !avahi_interface_has_address(s->monitor, i->hardware->index, a)) incoming_probe(s, record, i);'
+        '';
+      });
       # OpenSSH is enabled below; advertise only that intentional service.
       extraServiceFiles.ssh = "${pkgs.avahi}/etc/avahi/services/ssh.service";
     };
