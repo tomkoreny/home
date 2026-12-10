@@ -8,7 +8,7 @@
 }:
 stdenvNoCC.mkDerivation {
   pname = "herdr-chat";
-  version = "0-unstable-2026-12-07";
+  version = "0-unstable-2026-12-10";
 
   # Tom's fork of azaeldrm/herdr-chat, a young single-author project: upstream
   # plus OMP (its chat, its slash commands with their choices, a status line
@@ -27,8 +27,8 @@ stdenvNoCC.mkDerivation {
   src = fetchFromGitHub {
     owner = "tomkoreny";
     repo = "herdr-chat";
-    rev = "607c9a1a587befa742dea4992b03d8d60a9aa181";
-    hash = "sha256-rPFad4ZHtIBPH1LmEUlZV3ZCx2hIbfYPbCYA4WyWHUM=";
+    rev = "5eaf24d97e40a4e00649df7152b8b3d87ef996cb";
+    hash = "sha256-6VsBLbQhZ9m4iUEZ9iqvdQbFPb4FCUpxLLN+3/t4xlE=";
   };
 
   dontConfigure = true;
