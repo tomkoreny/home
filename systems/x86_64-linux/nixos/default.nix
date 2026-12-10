@@ -96,6 +96,13 @@ in
 
     # Weekly removal of images and build cache nothing has used for a month.
     docker-cleanup.enable = true;
+
+    # Stop containers through Docker at shutdown instead of leaving their
+    # shims for systemd-shutdown to wait 90 seconds on.
+    docker-stop-on-shutdown.enable = true;
+
+    # Load the NVIDIA modules beside early boot, not ahead of sysinit.target.
+    nvidia-background-load.enable = true;
   };
 
   # typescript-language-server's pnpm dependency hash differs per platform, and
