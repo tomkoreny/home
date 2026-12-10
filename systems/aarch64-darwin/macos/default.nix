@@ -67,7 +67,26 @@ in
   tomkoreny.darwin.nix-gc.enable = true;
   # restic to the homelab's MinIO whenever the Mac is home and on power; the
   # bar warns when it fails or a week passes without one.
-  tomkoreny.darwin.backup.enable = true;
+  tomkoreny.darwin.backup = {
+    enable = true;
+    # macOS denies restic these system-generated files even with Full Disk
+    # Access. Keep neighbouring user data, including Maps reports and
+    # Calendar attachments, subject to the normal completeness check.
+    exclude = map (path: "${homeDir}/Library/${path}") [
+      "Biome/streams/restricted/AppleIntelligence.Reporting.SafetyGuardrails/local"
+      "Biome/streams/restricted/AppleIntelligence.Reporting.SafetyOverrides/local"
+      "Biome/streams/restricted/Safari.PageLoad/local"
+      "Daemon Containers/*/Data/com.apple.milod/milo.db"
+      "Daemon Containers/*/Data/com.apple.milod/milo.db-wal"
+      "Daemon Containers/*/Data/com.apple.milod/milo.db-shm"
+      "DuetExpertCenter/ATXAppPredictionMicroLocation"
+      "DuetExpertCenter/_ATXAppLaunchLocation"
+      "Group Containers/group.com.apple.CoreSpeech/Caches/onDeviceCompilationCaches"
+      "Metadata/CoreSpotlight/DocumentProcessing/PipelineStorage/*/Journals"
+      "Metadata/CoreSpotlight/NSFileProtectionComplete/index.spotlightV3"
+      "Metadata/CoreSpotlight/NSFileProtectionCompleteUnlessOpen/index.spotlightV3"
+    ];
+  };
   # The updater Teams depends on; Homebrew's Teams cask leaves it out.
   tomkoreny.darwin.microsoft-autoupdate.enable = true;
   # Avoid collisions with pre-existing manual backups like ~/.ssh/config.bak.
