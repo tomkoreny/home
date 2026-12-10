@@ -13,7 +13,8 @@ stdenvNoCC.mkDerivation {
   # Tom's fork of azaeldrm/herdr-chat, a young single-author project: upstream
   # plus OMP (its chat, its slash commands with their choices, a status line
   # with the model and thinking level, a card with its to-do list and running
-  # subagents, what it is doing right now, its ask form shown whole and
+  # subagents, what it is doing right now and the background jobs it waits on,
+  # its ask form shown whole and
   # answered from the card, and its approvals, confirmations and pickers as
   # cards too, from the OMP extension in omp/ and OMP's screen), and pictures
   # in agents' replies, copied from the agent's machine; on the fork's
@@ -27,8 +28,8 @@ stdenvNoCC.mkDerivation {
   src = fetchFromGitHub {
     owner = "tomkoreny";
     repo = "herdr-chat";
-    rev = "c2521061626c06a48e582a547346cdb77ed3bcc1";
-    hash = "sha256-nNpNlYVg89b5pzBGWSHGPpmhODzZ0ABwCXbXZuEEsSI=";
+    rev = "44df53b38f8a8acb4fbcfc09f97f185e63421433";
+    hash = "sha256-bjElvhu6agjYhU01Zcs2GEMEZJA3+4w9jvQsMGyStSQ=";
   };
 
   dontConfigure = true;
