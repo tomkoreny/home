@@ -40,9 +40,15 @@ in
       description = "Load the NVIDIA kernel modules";
       wantedBy = [ "multi-user.target" ];
       # Starts with the first units after switch-root and holds up nothing but
-      # the login session.
+      # the login session. plymouthd crashes (SIGSEGV in hide_splash) when it
+      # is told to quit while the driver takes over the console, so the boot
+      # splash also quits only once the modules are in.
       unitConfig.DefaultDependencies = false;
-      before = [ "greetd.service" ];
+      before = [
+        "greetd.service"
+        "plymouth-quit.service"
+        "plymouth-quit-wait.service"
+      ];
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
