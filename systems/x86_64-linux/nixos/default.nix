@@ -103,6 +103,10 @@ in
 
     # Load the NVIDIA modules beside early boot, not ahead of sysinit.target.
     nvidia-background-load.enable = true;
+
+    # Do not hold logins for Home Manager when its generation is already
+    # active; that run follows five minutes after boot.
+    home-activation-after-boot.enable = true;
   };
 
   # typescript-language-server's pnpm dependency hash differs per platform, and
