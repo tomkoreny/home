@@ -20,7 +20,7 @@ hl.env("XCURSOR_SIZE", "32")
 hl.on("hyprland.start", function()
     hl.exec_cmd("systemctl --user start --no-block @desktopBarService@ jellyfin-mpv-shim.service quickshell-idle.service quickshell-osd.service hyprland-aspect-tiling.service")
     hl.exec_cmd("uwsm app -- teams-for-linux --window.minimized")
-    hl.exec_cmd("uwsm app -- komai -p verification-recovery")
+    hl.exec_cmd("uwsm app -- komai")
     hl.exec_cmd("wl-paste --type text --watch cliphist store")
     hl.exec_cmd("wl-paste --type image --watch cliphist store")
 end)
@@ -288,7 +288,7 @@ hl.window_rule({
     no_focus = true,
 })
 
-for _, class in ipairs({ "(?i)^(teams-for-linux)$", "^cc\\.etke\\.komai\\.profile\\..*$" }) do
+for _, class in ipairs({ "(?i)^(teams-for-linux)$", "^cc\\.etke\\.komai(\\.profile\\..*)?$" }) do
     hl.window_rule({
         name = "chat-workspace-" .. class,
         match = { class = class },
