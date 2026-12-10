@@ -1007,6 +1007,7 @@ lib.mkIf config.tomkoreny.desktop.enable {
     "search.custom" = lib.replaceStrings [ "{searchTerms}" ] [ "%s" ] searxng.searchUrl;
     "search.customSuggest" = lib.replaceStrings [ "{searchTerms}" ] [ "%s" ] searxng.suggestUrl;
     look = "dark";
+    "tabs.compact" = true;
     "home.theme" = "solid";
     "home.tuning" = builtins.toJSON { solid = backgroundColor; };
     "sites.scripts" = true;

@@ -439,7 +439,8 @@ SearXNG; turn off Helium's bangs in its settings to send them to SearXNG.
 
 ## Search on macOS
 
-Search is installed alongside Helium in the Dock. It uses the same SearXNG
+Search is installed alongside Helium in the Dock. Its horizontal tab bar uses
+the compact height to leave more room for the page. It uses the same SearXNG
 addresses, web fonts and site themes, with iCloud sync off. The system default
 browser, Helium's keyboard shortcut and Handoff are not changed.
 
