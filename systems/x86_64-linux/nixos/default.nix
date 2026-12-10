@@ -196,6 +196,10 @@ in
     }
   ];
 
+  # Both NVMe disks are already enumerated in the initrd. Mount the EFI
+  # partition there rather than wait for host udev to rediscover it at login.
+  fileSystems."/boot".neededForBoot = true;
+
   boot = {
     loader = {
       systemd-boot.enable = lib.mkForce false;
@@ -204,9 +208,9 @@ in
       systemd-boot.configurationLimit = 20;
       #boot.loader.systemd-boot.netbootxyz.enable = true;
       efi.canTouchEfiVariables = true;
-      # One second at the boot menu instead of five. Any key pressed during
-      # boot still opens it, to pick an older generation or Windows.
-      timeout = 1;
+      # Boot the default immediately. Hold Space during startup for Windows
+      # or an older NixOS generation.
+      timeout = 0;
     };
 
     lanzaboote = {
@@ -230,6 +234,10 @@ in
       "nvme_core.default_ps_max_latency_us=0"
     ];
   };
+
+  # The upstream idle type delays exec by up to six seconds to keep console
+  # output tidy. Plymouth has already quit and the session logs to journald.
+  systemd.services.greetd.serviceConfig.Type = lib.mkForce "exec";
   nix = {
     settings.experimental-features = [
       "nix-command"
