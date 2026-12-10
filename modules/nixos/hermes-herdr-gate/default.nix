@@ -1,7 +1,7 @@
 # Lets the Hermes agent (homelab cluster) drive this host's herdr agents over
 # SSH, so Tom can list, prompt and answer his OMP agents from Matrix; and, with
-# `car.enable`, the car's display (car-display on the car's Raspberry Pi) list
-# them, show their recent output and send them a reply.
+# `car.enable`, the car's display (car-display on the car's Raspberry Pi) follow
+# the agents in herdr-core, reply to them and start new OMP sessions.
 #
 # Each key is pinned to a forced command: no shell, no forwarding, each call
 # logged. Hermes' gate (gate.py) allows an allowlist of herdr subcommands and
@@ -9,16 +9,18 @@
 # with `herdr-core` or `hc` goes to herdr-core instead, the server the Herdr
 # app's terminals run in (modules/home/herdr-app), under a second allowlist:
 # Hermes may start an OMP session there, talk to it and follow it. gate.py's
-# docstring has both lists; its tests run the herdr-core one against a private
-# core:
+# docstring has both lists. The car's gate (car_gate.py) speaks only
+# herdr-core, and allows five requests: list the agents, read one's screen,
+# send one a line, mark one seen, and start OMP in an existing space of the
+# Herdr app, on the machine and in the folder of that space's agents; no
+# keystrokes, no `--force`. It logs to ~/.local/state/herdr-car-gate/log.jsonl.
+# The tests run both gates' herdr-core requests against a private core:
 #
 #   python3 -B modules/nixos/hermes-herdr-gate/test_gate.py
 #
 # Like the Authentik RAC key, Hermes' key is accepted only from the Talos node
-# addresses that cluster pods leave from. The car's gate (car_gate.py) allows
-# exactly `agent list`, `agent read` and `agent prompt`, no keystrokes, and
-# logs to ~/.local/state/herdr-car-gate/log.jsonl; its key is accepted only
-# from the Pi's Yggdrasil address, which Yggdrasil binds to the Pi's own key.
+# addresses that cluster pods leave from. The car's key is accepted only from
+# the Pi's Yggdrasil address, which Yggdrasil binds to the Pi's own key.
 # Prompting an OMP agent still means that agent can run anything as Tom; the
 # gates limit what Hermes and the car can do directly, not what OMP does.
 {
@@ -35,13 +37,14 @@ let
   # Same herdr the Home Manager session-management module installs.
   herdr = lib.getExe inputs.herdr.packages.${pkgs.stdenv.hostPlatform.system}.default;
 
-  # Same herdr-core the Home Manager herdr-app module installs, so the gate
-  # speaks the running core's version.
+  # Same herdr-core the Home Manager herdr-app module installs, so the gates
+  # speak the running core's version.
   herdrCore = lib.getExe' (pkgs.callPackage ../../home/herdr-app/core.nix { }) "herdr-core";
 
   # The OMP the user's Home Manager profile installs. herdr-core is handed
   # this path, not the word: a herdr-core template named `omp` would
-  # otherwise run in its place.
+  # otherwise run in its place. The car's gate starts it the same way on this
+  # machine, and the word `omp` on the others.
   omp = lib.getExe config.home-manager.users.${cfg.user}.programs.omp.package;
 
   # gate.py with the programs it may run filled in.
@@ -55,7 +58,7 @@ let
 
   carGate = pkgs.writers.writePython3Bin "herdr-car-gate" {
     flakeIgnore = [ "E501" ];
-  } (builtins.replaceStrings [ "@herdr@" ] [ herdr ] (builtins.readFile ./car_gate.py));
+  } (builtins.replaceStrings [ "@herdr_core@" "@omp@" ] [ herdrCore omp ] (builtins.readFile ./car_gate.py));
 in
 {
   options.tomkoreny.nixos.hermes-herdr-gate = {
@@ -86,7 +89,7 @@ in
     # evaluation instead of authorizing a placeholder. The car is part of the
     # gate: switching `enable` off withdraws its key too.
     car = {
-      enable = lib.mkEnableOption "the car display's access to herdr (list, read, prompt) through an SSH forced command";
+      enable = lib.mkEnableOption "the car display's access to herdr-core (list, read, reply, mark seen, start OMP) through an SSH forced command";
 
       publicKey = lib.mkOption {
         type = lib.types.strMatching "ssh-ed25519 [A-Za-z0-9+/]+=*( [^\n]*)?";
