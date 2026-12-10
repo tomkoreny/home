@@ -1,0 +1,69 @@
+Cancel a queued probe when its record is withdrawn
+
+avahi reads back the probes it sends. A probe queued for an address record
+went out after the record was withdrawn (an IPv6 address replaced during
+boot), matched no live entry, and counted as another host's claim, so the
+daemon renamed itself to <name>-2.
+
+--- a/avahi-core/announce.c
++++ b/avahi-core/announce.c
+@@ -29,15 +29,31 @@
+ #include "announce.h"
+ #include "log.h"
+ #include "rr-util.h"
++#include "probe-sched.h"
+ 
+ #define AVAHI_ANNOUNCEMENT_JITTER_MSEC 250
+ #define AVAHI_PROBE_JITTER_MSEC 250
+ #define AVAHI_PROBE_INTERVAL_MSEC 250
+ 
+ static void remove_announcer(AvahiServer *s, AvahiAnnouncer *a) {
++    AvahiEntry *e;
++
+     assert(s);
+     assert(a);
++
++    /* The entry is being withdrawn. A probe for its record may still be
++     * queued (probes are deferred by up to 50 ms). Sent now, the copy we
++     * read back matches no live entry, so it would count as another host's
++     * claim and make an entry probing for the same name give it up. Keep the
++     * probe only while another live entry publishes the same record, which
++     * then recognises the copy as its own. */
++    for (e = avahi_hashmap_lookup(s->entries_by_key, a->entry->record->key); e; e = e->by_key_next)
++        if (e != a->entry && !e->dead && avahi_record_equal_no_ttl(e->record, a->entry->record))
++            break;
+ 
++    if (!e)
++        avahi_probe_scheduler_withdraw(a->interface->probe_scheduler, a->entry->record);
++
+     if (a->time_event)
+         avahi_time_event_free(a->time_event);
+ 
+--- a/avahi-core/probe-sched.c
++++ b/avahi-core/probe-sched.c
+@@ -400,4 +400,16 @@
+ 
+         return 1;
+     }
++}
++
++void avahi_probe_scheduler_withdraw(AvahiProbeScheduler *s, AvahiRecord *record) {
++    AvahiProbeJob *pj;
++
++    assert(s);
++    assert(record);
++
++    /* Drop a probe that has not been sent yet. One that has been sent stays
++     * in the history for duplicate suppression. */
++    if ((pj = find_scheduled_job(s, record)))
++        job_free(s, pj);
+ }
+--- a/avahi-core/probe-sched.h
++++ b/avahi-core/probe-sched.h
+@@ -30,5 +30,6 @@
+ void avahi_probe_scheduler_clear(AvahiProbeScheduler *s);
+ 
+ int avahi_probe_scheduler_post(AvahiProbeScheduler *s, AvahiRecord *record, int immediately);
++void avahi_probe_scheduler_withdraw(AvahiProbeScheduler *s, AvahiRecord *record);
+ 
+ #endif
