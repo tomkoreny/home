@@ -147,7 +147,11 @@ stdenv.mkDerivation {
     export PATH="$TMPDIR/bridge/bin:$PATH"
   '';
   preFixup = ''
-    qtWrapperArgs+=(--set KOMAI_EXECUTABLE_PATH "$out/bin/komai"
+    # The desktop session sets QT_STYLE_OVERRIDE=kvantum for Qt Widgets apps.
+    # Qt Quick Controls takes that value as its own style, cannot import a
+    # "kvantum" QML module and leaves every Komai window blank.
+    qtWrapperArgs+=(--unset QT_STYLE_OVERRIDE
+      --set KOMAI_EXECUTABLE_PATH "$out/bin/komai"
       --prefix GST_PLUGIN_SYSTEM_PATH_1_0 : "$GST_PLUGIN_SYSTEM_PATH_1_0")
   '';
   meta = meta // {
