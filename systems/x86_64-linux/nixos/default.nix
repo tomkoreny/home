@@ -478,8 +478,8 @@ in
   };
 
   # Tom's passwordless sudo is limited to two allowlisted binaries. `systemctl` only
-  # gets the service-lifecycle verbs below; enable, mask, edit, set-property
-  # and the rest still prompt. `nixos-rebuild` lets coding agents deploy this
+  # gets the service-lifecycle verbs below and a bare `reboot`; enable, mask,
+  # edit, set-property and the rest still prompt. `nixos-rebuild` lets coding agents deploy this
   # repo without a password prompt (see AGENTS.md). That rule is
   # root-equivalent: `switch` activates whatever flake the caller names, as
   # root. `sw` stays on nh's normal elevation path: nh wraps activation in
@@ -503,6 +503,17 @@ in
             "reset-failed"
           ]
         ++ [
+          # `systemctl reboot` goes through logind, which warns Herdr before
+          # anything is killed, so Terka's Herdr server saves her tabs first.
+          # Without this rule, agents rebooted over SSH with `systemctl start
+          # reboot.target`, which skips logind. Herdr then saves only on SIGTERM,
+          # which can reach it after her panes have died, and it saves each
+          # dead pane as closed: on 10 December 2026 her next start restored
+          # one empty tab in place of ten. `start *` still allows that form.
+          {
+            command = "/run/current-system/sw/bin/systemctl reboot";
+            options = [ "NOPASSWD" ];
+          }
           {
             command = "/run/current-system/sw/bin/nixos-rebuild";
             options = [ "NOPASSWD" ];
