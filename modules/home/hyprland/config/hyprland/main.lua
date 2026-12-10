@@ -112,6 +112,11 @@ hl.config({
         -- Hardware cursor avoids NVIDIA/Wayland browser flicker while moving.
         no_hardware_cursors = 0,
     },
+    debug = {
+        -- Timestamp hyprland.log; without it the startup phases cannot be
+        -- told apart.
+        disable_time = false,
+    },
     input = {
         -- QMK handles Colemak-DH and Czech diacritics; the OS stays US.
         kb_layout = "us",
