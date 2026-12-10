@@ -1,5 +1,6 @@
 {
   config,
+  inputs,
   lib,
   pkgs,
   ...
@@ -117,45 +118,11 @@ let
     mainProgram = "komai";
   };
 
-  linuxSrc = pkgs.fetchurl {
-    url = "https://github.com/etkecc/komai/releases/download/v${version}/komai-${version}-x86_64.AppImage";
-    hash = "sha256-UUIjCK0IBxrCne7jv62n2eDvEwLTsP/j+xZn+cL5jrc=";
-  };
-  appimageContents = pkgs.appimageTools.extract {
-    pname = "komai";
-    inherit version;
-    src = linuxSrc;
-    postExtract = ''
-      # Upstream records Ubuntu's oldest supported glibc (2.20), causing AppRun
-      # to prefer NixOS's 2.42 over the bundled 2.43 compatibility runtime.
-      # Record the actual build glibc so AppRun selects its compatible runtime.
-      substituteInPlace $out/AppRun.env \
-        --replace-fail 'APPDIR_LIBC_VERSION=2.20' 'APPDIR_LIBC_VERSION=2.43'
-      ln -s usr/lib64 $out/runtime/compat/lib64
-    '';
-  };
-  linuxKomai = pkgs.appimageTools.wrapAppImage {
-    pname = "komai";
-    inherit version;
-    src = appimageContents;
-    nativeBuildInputs = [ pkgs.makeWrapper ];
-    extraPkgs = pkgs': [ pkgs'.hicolor-icon-theme ];
-    extraInstallCommands = ''
-      install -m 444 -D \
-        ${appimageContents}/cc.etke.komai.desktop \
-        $out/share/applications/cc.etke.komai.desktop
-      cp -r ${appimageContents}/usr/share/icons $out/share/
-
-      # Keep profile switches and generated per-profile launchers on the outer
-      # AppImage wrapper instead of trying to execute the inner ELF directly.
-      # The AppImage's OpenGL RHI cannot create a context on NixOS.
-      wrapProgram $out/bin/komai \
-        --set KOMAI_EXECUTABLE_PATH $out/bin/komai \
-        --set QSG_RHI_BACKEND vulkan
-    '';
-    meta = meta // {
-      platforms = [ "x86_64-linux" ];
-    };
+  # The upstream AppImage bundles Qt 6.10.2. Build against the host Qt
+  # instead: its QML engine includes the fix for QTBUG-147153.
+  linuxKomai = pkgs.callPackage ./package.nix {
+    src = inputs.komai-src;
+    inherit version meta;
   };
 
   darwinSrc = pkgs.fetchurl {

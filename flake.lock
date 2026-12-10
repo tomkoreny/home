@@ -1092,6 +1092,23 @@
         "type": "github"
       }
     },
+    "komai-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796239842,
+        "narHash": "sha256-yoqHX5yNEVnajeqZy1Z8309f2nNHv/6sj63sBgWOMwc=",
+        "owner": "etkecc",
+        "repo": "komai",
+        "rev": "82c05caf7607a1d30e2580efbae4392d12c155ca",
+        "type": "github"
+      },
+      "original": {
+        "owner": "etkecc",
+        "ref": "v2026.12.02.0",
+        "repo": "komai",
+        "type": "github"
+      }
+    },
     "lan-mouse": {
       "inputs": {
         "nixpkgs": "nixpkgs_2",
@@ -1575,6 +1592,7 @@
         "jellyfin-apiclient-python-src": "jellyfin-apiclient-python-src",
         "jellyfin-default-shader-pack-src": "jellyfin-default-shader-pack-src",
         "jellyfin-mpv-shim-src": "jellyfin-mpv-shim-src",
+        "komai-src": "komai-src",
         "lan-mouse": "lan-mouse",
         "lanzaboote": "lanzaboote",
         "mac-app-util": "mac-app-util",

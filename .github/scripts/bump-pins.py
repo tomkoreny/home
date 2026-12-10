@@ -179,9 +179,9 @@ PINS = [
     ),
     Pin(
         "komai", "auto", github_latest("etkecc/komai"),
-        {"modules/home/komai/default.nix": r'^  version = "([^"]+)";'},
+        {"modules/home/komai/default.nix": r'^  version = "([^"]+)";',
+         "flake.nix": flake_tag("etkecc/komai")},
         {"modules/home/komai/default.nix": [
-            Source("x86_64.AppImage", "https://github.com/etkecc/komai/releases/download/v{version}/komai-{version}-x86_64.AppImage"),
             Source("macos-arm64.dmg", "https://github.com/etkecc/komai/releases/download/v{version}/komai-{version}-macos-arm64.dmg"),
         ]},
     ),
