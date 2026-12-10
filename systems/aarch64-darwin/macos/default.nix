@@ -164,6 +164,7 @@ in
         # under /Applications opens a stale copy from before it moved to Nix.
         persistent-apps = [
           "/Applications/Helium.app"
+          "/Applications/Search.app"
           "${homeManagerApps}/Betterbird.app"
           "/Applications/Element.app"
           "/System/Applications/Calendar.app"
@@ -331,6 +332,7 @@ in
 
       # Browsers
       "helium-browser"
+      "search-browser"
       "tor-browser"
       "zen"
 

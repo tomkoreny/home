@@ -975,6 +975,15 @@ let
       } "$@"
   '';
   heliumLaunchLink = ".local/share/helium/helium-launch";
+  searchEnabled = pkgs.stdenv.hostPlatform.isDarwin && config.home.username == "tom";
+  searchStyles = import ./search-styles.nix {
+    inherit pkgs stylusManaged darkReaderSettingsFile;
+    darkReaderExtensionId = darkReaderExtension.id;
+  };
+  searchFloccus = import ./search-floccus.nix {
+    inherit pkgs floccusAccountsFile floccusKeyPath;
+    floccusExtensionId = floccusExtension.id;
+  };
 in
 lib.mkIf config.tomkoreny.desktop.enable {
   sops.secrets.karakeep-floccus-api-key = lib.mkIf floccusEnabled {
@@ -983,13 +992,33 @@ lib.mkIf config.tomkoreny.desktop.enable {
     mode = "0400";
   };
 
-  home.packages = lib.optionals pkgs.stdenv.hostPlatform.isLinux [
-    helium-browser
-  ];
+  home.packages =
+    lib.optionals pkgs.stdenv.hostPlatform.isLinux [ helium-browser ]
+    ++ lib.optional searchEnabled searchFloccus;
 
   home.sessionVariables = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     BROWSER = "helium-browser";
   };
+
+  # Search reads macOS defaults, not Chromium's search-provider extension.
+  # Keep Handoff independent; Karakeep, not iCloud, owns bookmarks and tabs.
+  targets.darwin.defaults."com.officecommun.search" = lib.mkIf searchEnabled {
+    "search.engine" = "custom";
+    "search.custom" = lib.replaceStrings [ "{searchTerms}" ] [ "%s" ] searxng.searchUrl;
+    "search.customSuggest" = lib.replaceStrings [ "{searchTerms}" ] [ "%s" ] searxng.suggestUrl;
+    look = "dark";
+    "home.theme" = "solid";
+    "home.tuning" = builtins.toJSON { solid = backgroundColor; };
+    "sites.scripts" = true;
+    "icloud.sync" = false;
+  };
+
+  home.activation.searchBrowserSettings = lib.mkIf searchEnabled (
+    lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      run ${searchStyles}
+      run ${searchFloccus}/bin/search-floccus
+    ''
+  );
 
   # Helium has no Home Manager module, but supports Chromium's external-extension
   # manifests. Dark Reader and the store Stylus install on both platforms; the

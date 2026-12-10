@@ -437,6 +437,25 @@ per profile instead:
 Helium's own `!bang` shortcuts still resolve locally before a query reaches
 SearXNG; turn off Helium's bangs in its settings to send them to SearXNG.
 
+## Search on macOS
+
+Search is installed alongside Helium in the Dock. It uses the same SearXNG
+addresses, web fonts and site themes, with iCloud sync off. The system default
+browser, Helium's keyboard shortcut and Handoff are not changed.
+
+Search loads the generated site styles as local page scripts in regular tabs,
+not private tabs. Restart Search after `sw` to reload them. Dark Reader and
+Floccus must already be installed in Search; Nix does not grant extension
+permissions. Run `sw` with Search closed to apply their settings.
+
+On the first launch after setup, Floccus downloads both Karakeep lists into
+Search. This replaces Search's local tabs and bookmarks; back them up first.
+The `Bookmarks Bar` and `Other Bookmarks` folders both live under Search's
+single bookmarks bar. File shared bookmarks inside these folders so Helium
+can display them too. Once both pulls succeed, quit Search, run
+`search-floccus` and reopen it to enable two-way sync. A closed shared tab
+will then also close on the other browsers after they sync.
+
 ## mpv playback controls
 
 `modules/home/mpv-ui/theme.nix` generates the shared uosc appearance: true black,
