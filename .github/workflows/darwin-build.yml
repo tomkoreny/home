@@ -127,6 +127,10 @@ jobs:
     concurrency:
       group: darwin-${{ matrix.part.name }}-${{ matrix.part.key }}
       cancel-in-progress: false
+    # The checkout, and the deletion of a cache entry below.
+    permissions:
+      contents: read
+      actions: write
     steps:
       - id: passed
         if: github.event_name != 'workflow_dispatch'
@@ -146,8 +150,26 @@ jobs:
           install_url: https://releases.nixos.org/nix/nix-2.31.3/install
 
       - name: Run ${{ matrix.part.run }}
+        id: run
         if: steps.passed.outputs.cache-hit != 'true'
         run: .github/scripts/${{ matrix.part.run }}
+
+      # A run started by hand does a part that passed before, and can find
+      # that it no longer does: a download replaced upstream behind the hash it
+      # was locked with. Its failure takes the part out of those that passed,
+      # or the next run would skip it and close the issue this run opens. Only
+      # the part's own failure does that: a job that never got a runner, was
+      # cancelled, or failed before the part ran says nothing about the part.
+      - name: Forget that this passed
+        if: failure() && steps.run.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          KEY: darwin-${{ matrix.part.name }}-passed-${{ matrix.part.key }}
+        run: |
+          if gh cache list --key "$KEY" --json key --jq '.[].key' | grep -qx "$KEY"; then
+            gh cache delete "$KEY"
+          fi
 
       # What passed is remembered by a cache entry holding this file, which
       # says which run it was.
