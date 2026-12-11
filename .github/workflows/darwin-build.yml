@@ -6,7 +6,8 @@ name: Build macOS packages
 # itself, at its next automatic upgrade, and only while it was switched on.
 # This builds the Mac's share of those packages (moving-packages.nix) whenever
 # a commit on main changes them, loads the chat mod in the Mac's build of the
-# Herdr app (check-chat-mod.sh), and keeps one issue open while either fails.
+# Herdr app (check-chat-mod.sh) whenever a commit changes either, and keeps one
+# issue open while either fails.
 #
 # It gates nothing: the commit is already on main when this runs, and the Mac
 # still stays on its generation when its own build fails. It also builds
@@ -50,9 +51,7 @@ jobs:
     if: github.event_name != 'workflow_run' || github.sha != github.event.workflow_run.head_sha
     runs-on: ubuntu-latest
     outputs:
-      packages: ${{ steps.keys.outputs.packages }}
-      mod: ${{ steps.keys.outputs.mod }}
-      build: ${{ steps.packages.outputs.cache-hit != 'true' || steps.mod.outputs.cache-hit != 'true' }}
+      parts: ${{ steps.parts.outputs.parts }}
     steps:
       - uses: actions/checkout@v4
 
@@ -95,74 +94,76 @@ jobs:
           key: darwin-chat-mod-passed-${{ steps.keys.outputs.mod }}
           lookup-only: true
 
+      # What is still to do, one macOS job each. The mod's check comes first:
+      # the Mac's build of the app meets the mod only here, since the mod's
+      # Nix build loads it in the app on Linux only (chat.nix says why).
+      - id: parts
+        env:
+          PACKAGES: ${{ steps.keys.outputs.packages }}
+          PACKAGES_PASSED: ${{ steps.packages.outputs.cache-hit }}
+          MOD: ${{ steps.keys.outputs.mod }}
+          MOD_PASSED: ${{ steps.mod.outputs.cache-hit }}
+        run: |
+          echo "parts=$(jq -cn '[
+            if env.MOD_PASSED != "true" then { name: "chat-mod", key: env.MOD, run: "check-chat-mod.sh" } else empty end,
+            if env.PACKAGES_PASSED != "true" then { name: "packages", key: env.PACKAGES, run: "build-moving.sh" } else empty end
+          ]')" >> "$GITHUB_OUTPUT"
+
   build:
     needs: decide
-    if: needs.decide.outputs.build == 'true'
+    if: needs.decide.outputs.parts != '[]'
+    name: ${{ matrix.part.name }}
     runs-on: macos-latest
-    # Commits with the same packages run one at a time: one that waits for
-    # their build to end then finds its verdict below and checks no more than
-    # the mod. A newer waiting run replaces an older one.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.decide.outputs.parts) }}
+    # Runs with the same key run one at a time: one that waited for the other
+    # to end finds its verdict below and does nothing. A newer waiting run
+    # replaces an older one, which loses nothing, as they have the same key.
+    # Each mod is checked in its own job, so a check never waits behind a
+    # package build, and a list of packages that failed is built again by the
+    # newest commit waiting for it, not once per commit.
     concurrency:
-      group: darwin-build-${{ needs.decide.outputs.packages }}
+      group: darwin-${{ matrix.part.name }}-${{ matrix.part.key }}
       cancel-in-progress: false
     steps:
-      - id: packages
+      - id: passed
         if: github.event_name != 'workflow_dispatch'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .darwin-build-passed
-          key: darwin-packages-passed-${{ needs.decide.outputs.packages }}
+          key: darwin-${{ matrix.part.name }}-passed-${{ matrix.part.key }}
           lookup-only: true
 
-      - id: mod
-        if: github.event_name != 'workflow_dispatch'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .darwin-build-passed
-          key: darwin-chat-mod-passed-${{ needs.decide.outputs.mod }}
-          lookup-only: true
-
-      - if: steps.packages.outputs.cache-hit != 'true' || steps.mod.outputs.cache-hit != 'true'
+      - if: steps.passed.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
 
       # The same Nix as the update workflow, so both judge a lock alike.
-      - if: steps.packages.outputs.cache-hit != 'true' || steps.mod.outputs.cache-hit != 'true'
+      - if: steps.passed.outputs.cache-hit != 'true'
         uses: cachix/install-nix-action@a49548c11d9846ad46ecc0115273879b045f001c # v31.10.7
         with:
           install_url: https://releases.nixos.org/nix/nix-2.31.3/install
 
-      # What passes is remembered by a cache entry holding this file, which
+      - name: Run ${{ matrix.part.run }}
+        if: steps.passed.outputs.cache-hit != 'true'
+        run: .github/scripts/${{ matrix.part.run }}
+
+      # What passed is remembered by a cache entry holding this file, which
       # says which run it was.
-      - if: steps.packages.outputs.cache-hit != 'true' || steps.mod.outputs.cache-hit != 'true'
+      - if: steps.passed.outputs.cache-hit != 'true'
         run: echo "$GITHUB_SHA $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > .darwin-build-passed
 
-      # The mod's Nix build loads it in the app on Linux only (chat.nix says
-      # why), so the Mac's build of the app meets the mod here. First, because
-      # the builds below take hours.
-      - name: Load the chat mod in the Herdr app
-        if: steps.mod.outputs.cache-hit != 'true'
-        run: .github/scripts/check-chat-mod.sh
-
-      - if: steps.mod.outputs.cache-hit != 'true'
+      - if: steps.passed.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .darwin-build-passed
-          key: darwin-chat-mod-passed-${{ needs.decide.outputs.mod }}
+          key: darwin-${{ matrix.part.name }}-passed-${{ matrix.part.key }}
 
-      - name: Build moving packages
-        if: steps.packages.outputs.cache-hit != 'true'
-        run: .github/scripts/build-moving.sh
-
-      - if: steps.packages.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .darwin-build-passed
-          key: darwin-packages-passed-${{ needs.decide.outputs.packages }}
-
-  # As in the update workflow, an open issue means "failing now": a run that
-  # built and checked the Mac's packages and mod, or found that both passed
-  # before, closes it. A build that never got a runner (GitHub cancels the job
-  # after 15 minutes when none is free) leaves it as it was.
+  # As in the update workflow, an open issue means "failing now": a run in
+  # which the Mac's packages and mod passed, now or before, closes it. A job
+  # that never got a runner (GitHub cancels it after 15 minutes when none is
+  # free), or that a newer one replaced, leaves it as it was.
   verdict:
     needs: [decide, build]
     if: always() && needs.decide.result == 'success'
@@ -174,7 +175,7 @@ jobs:
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: Close failure issue
-        if: needs.build.result == 'success' || needs.decide.outputs.build == 'false'
+        if: needs.build.result == 'success' || needs.decide.outputs.parts == '[]'
         continue-on-error: true
         run: |
           gh issue list --state open --json number,title \
@@ -194,8 +195,9 @@ jobs:
           fi
           gh issue create --title "$TITLE" --body-file - <<EOF
           The packages that move with each update do not build on a macOS runner with an
-          empty store. The Mac's automatic upgrade fails at the same point, and stays on
-          its last generation, unless what failed is something it still has in its store.
+          empty store, or the chat mod does not load in the Mac's build of the Herdr app.
+          The Mac's automatic upgrade fails at the same point, and stays on its last
+          generation, unless what failed is something it still has in its store.
 
           First failing commit: $GITHUB_SHA
           First failing run: $RUN_URL
