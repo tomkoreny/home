@@ -18,19 +18,19 @@ stdenvNoCC.mkDerivation {
   # answered from the card, and its approvals, confirmations and pickers as
   # cards too, from the OMP extension in omp/ and OMP's screen), and pictures
   # in agents' replies and the ones their tools looked at, copied from the
-  # agent's machine; on the fork's
-  # `omp` branch; it needs Herdr 0.1.16's mod API. A
-  # Herdr mod is unsandboxed code with the user's access; upstream was read
-  # before forking (it runs python3, hc, sh, env and rm, and opens no network
-  # connection; the fork adds `omp --mode rpc --no-session`). Upstream's
-  # repository is gone (404 since November 2026), so the fork is the only
-  # source. bump-pins.py does not move it: read the diff, then change rev and
-  # hash.
+  # agent's machine. The fork's `omp` branch uses Herdr 0.1.21's mod API.
+  # A Herdr mod is unsandboxed code with the user's access; upstream was read
+  # before forking (it runs python3, hc, sh, env and rm). The fork also runs
+  # `omp --mode rpc --no-session`. Dictation uses the GUI computer's mic on
+  # request and follows OMP's speech model choice, which can be a cloud provider.
+  # Upstream's repository is gone (404 since November 2026), so the fork is
+  # the only source. bump-pins.py does not move it: read the diff, then change
+  # rev and hash.
   src = fetchFromGitHub {
     owner = "tomkoreny";
     repo = "herdr-chat";
-    rev = "be66de9cf1f5ca26806ef37187075fb709d43314";
-    hash = "sha256-NWZxtzEUJeHu9vnfNBIEOm543tpgN4r4OQm2u2s2Qok=";
+    rev = "6a2b45ac38712fcd0b3a4469115e22fc5bdafe18";
+    hash = "sha256-BNYtmKDM78qg5fLsYPX2U0CoYSqFu7G00fD0GLXuGLQ=";
   };
 
   dontConfigure = true;
