@@ -11,19 +11,9 @@
 # the app and the mod that the Mac's configuration names.
 set -euo pipefail
 
-built() {
-  nix build --no-link --print-out-paths --impure --expr "
-    let
-      flake = builtins.getFlake (toString ./.);
-      lib = flake.inputs.nixpkgs.lib;
-      tom = flake.darwinConfigurations.macos.config.home-manager.users.tom;
-    in
-    $1"
-}
-chat=$(built 'tom.tomkoreny.herdr-app.chatPackage')
-app=$(built 'lib.findFirst (p: lib.getName p == "herdr-app")
-  (throw "herdr-app is no longer in the home.packages of tom on macOS; update check-chat-mod.sh")
-  tom.home.packages')
+list="$(dirname "$0")/moving-packages.nix"
+chat=$(nix build --no-link --print-out-paths --impure --file "$list" chatMod.mod)
+app=$(nix build --no-link --print-out-paths --impure --file "$list" chatMod.app)
 
 # The app writes its type files beside a mod it loads, and the store is
 # read-only.

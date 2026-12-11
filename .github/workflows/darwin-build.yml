@@ -4,9 +4,9 @@ name: Build macOS packages
 # only: its ubuntu runner can instantiate the Mac's configuration but not build
 # it. A pin whose macOS download or build broke was first met by the Mac
 # itself, at its next automatic upgrade, and only while it was switched on.
-# This builds the Mac's share of those packages (build-moving.sh) for every
-# commit that reaches main, loads the chat mod in the Mac's build of the Herdr
-# app (check-chat-mod.sh), and keeps one issue open while either fails.
+# This builds the Mac's share of those packages (moving-packages.nix) whenever
+# a commit on main changes them, loads the chat mod in the Mac's build of the
+# Herdr app (check-chat-mod.sh), and keeps one issue open while either fails.
 #
 # It gates nothing: the commit is already on main when this runs, and the Mac
 # still stays on its generation when its own build fails. It also builds
@@ -30,75 +30,152 @@ on:
 
 permissions:
   contents: read
-  actions: read
   issues: write
 
-# A push and the update workflow's completion can name the same commit: the
-# second run waits for the first, then builds nothing if the first passed.
-concurrency:
-  group: darwin-build-${{ github.sha }}
-  cancel-in-progress: false
-
 jobs:
-  # A commit that has passed is not built again. The update workflow completes
-  # every hour, mostly without having pushed anything, and a macOS runner is
-  # not worth starting to find that out. A commit that failed is built again
-  # each time: a run that skips its build ends green, so skipping after a
-  # failure would leave the commit's latest run saying it passed. A run started
-  # by hand always builds.
+  # What has passed is not done again. The Mac's packages (a two-hour build)
+  # and the chat mod's check in its app (minutes) are each known by their
+  # derivations, evaluated here on Linux, and by the files that build or check
+  # them, and are remembered apart: most commits change neither, and a bump of
+  # the mod alone rebuilds no package. A run that finds both among those that
+  # passed ends green because that exact pair passed before. What failed is
+  # done again by the next run, and a list that cannot be evaluated here is
+  # built anyway, so the build fails where it is reported. A run started by
+  # hand does both.
   decide:
+    # The update workflow completes every hour, mostly without having pushed
+    # anything: main moved only when its head is not the commit that run
+    # started from. A completion that pushed nothing starts no check, and the
+    # last verdict stands, a failure's issue included.
+    if: github.event_name != 'workflow_run' || github.sha != github.event.workflow_run.head_sha
     runs-on: ubuntu-latest
     outputs:
-      build: ${{ steps.decide.outputs.build }}
+      packages: ${{ steps.keys.outputs.packages }}
+      mod: ${{ steps.keys.outputs.mod }}
+      build: ${{ steps.packages.outputs.cache-hit != 'true' || steps.mod.outputs.cache-hit != 'true' }}
     steps:
-      - id: decide
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@v4
+
+      - uses: cachix/install-nix-action@a49548c11d9846ad46ecc0115273879b045f001c # v31.10.7
+        with:
+          install_url: https://releases.nixos.org/nix/nix-2.31.3/install
+
+      - id: keys
         run: |
-          build=true
-          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
-            # Earlier runs for this commit that ended green: ones that built
-            # it, and ones that skipped the build because one before them had,
-            # so a green run always goes back to a build that passed. A list
-            # that can't be read counts as none: building twice costs less
-            # than not at all.
-            passed="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow darwin-build.yml \
-              --commit "$GITHUB_SHA" --status success --json databaseId \
-              --jq "map(select(.databaseId != $GITHUB_RUN_ID)) | length")" || passed=0
-            if [ "$passed" != 0 ]; then
-              build=false
-            fi
+          if drvs="$(nix eval --json --impure --expr '
+            let list = import ./.github/scripts/moving-packages.nix { system = "aarch64-darwin"; };
+            in {
+              packages = map (p: p.drvPath) list.packages;
+              mod = map (p: p.drvPath) (builtins.attrValues list.chatMod);
+            }')"; then
+            key() {
+              { jq -r ".$1 | sort[]" <<< "$drvs"; shift; sha256sum "$@"; } | sha256sum | cut -c1-40
+            }
+            cd .github
+            echo "packages=$(key packages workflows/darwin-build.yml scripts/{build-moving.sh,moving-packages.nix})" >> "$GITHUB_OUTPUT"
+            echo "mod=$(key mod workflows/darwin-build.yml scripts/{check-chat-mod.sh,moving-packages.nix})" >> "$GITHUB_OUTPUT"
+          else
+            echo "packages=unevaluated-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            echo "mod=unevaluated-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           fi
-          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+      - id: packages
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .darwin-build-passed
+          key: darwin-packages-passed-${{ steps.keys.outputs.packages }}
+          lookup-only: true
+
+      - id: mod
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .darwin-build-passed
+          key: darwin-chat-mod-passed-${{ steps.keys.outputs.mod }}
+          lookup-only: true
 
   build:
     needs: decide
     if: needs.decide.outputs.build == 'true'
     runs-on: macos-latest
+    # Commits with the same packages run one at a time: one that waits for
+    # their build to end then finds its verdict below and checks no more than
+    # the mod. A newer waiting run replaces an older one.
+    concurrency:
+      group: darwin-build-${{ needs.decide.outputs.packages }}
+      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - id: packages
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .darwin-build-passed
+          key: darwin-packages-passed-${{ needs.decide.outputs.packages }}
+          lookup-only: true
+
+      - id: mod
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .darwin-build-passed
+          key: darwin-chat-mod-passed-${{ needs.decide.outputs.mod }}
+          lookup-only: true
+
+      - if: steps.packages.outputs.cache-hit != 'true' || steps.mod.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
 
       # The same Nix as the update workflow, so both judge a lock alike.
-      - uses: cachix/install-nix-action@a49548c11d9846ad46ecc0115273879b045f001c # v31.10.7
+      - if: steps.packages.outputs.cache-hit != 'true' || steps.mod.outputs.cache-hit != 'true'
+        uses: cachix/install-nix-action@a49548c11d9846ad46ecc0115273879b045f001c # v31.10.7
         with:
           install_url: https://releases.nixos.org/nix/nix-2.31.3/install
+
+      # What passes is remembered by a cache entry holding this file, which
+      # says which run it was.
+      - if: steps.packages.outputs.cache-hit != 'true' || steps.mod.outputs.cache-hit != 'true'
+        run: echo "$GITHUB_SHA $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > .darwin-build-passed
 
       # The mod's Nix build loads it in the app on Linux only (chat.nix says
       # why), so the Mac's build of the app meets the mod here. First, because
       # the builds below take hours.
       - name: Load the chat mod in the Herdr app
+        if: steps.mod.outputs.cache-hit != 'true'
         run: .github/scripts/check-chat-mod.sh
 
+      - if: steps.mod.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .darwin-build-passed
+          key: darwin-chat-mod-passed-${{ needs.decide.outputs.mod }}
+
       - name: Build moving packages
+        if: steps.packages.outputs.cache-hit != 'true'
         run: .github/scripts/build-moving.sh
 
-      # As in the update workflow: an open issue means "failing now".
+      - if: steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .darwin-build-passed
+          key: darwin-packages-passed-${{ needs.decide.outputs.packages }}
+
+  # As in the update workflow, an open issue means "failing now": a run that
+  # built and checked the Mac's packages and mod, or found that both passed
+  # before, closes it. A build that never got a runner (GitHub cancels the job
+  # after 15 minutes when none is free) leaves it as it was.
+  verdict:
+    needs: [decide, build]
+    if: always() && needs.decide.result == 'success'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: macOS packages are failing to build
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
       - name: Close failure issue
+        if: needs.build.result == 'success' || needs.decide.outputs.build == 'false'
         continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TITLE: macOS packages are failing to build
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh issue list --state open --json number,title \
             --jq "map(select(.title == \"$TITLE\")) | .[].number" |
@@ -107,11 +184,7 @@ jobs:
             done
 
       - name: Report failure
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TITLE: macOS packages are failing to build
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        if: needs.build.result == 'failure'
         run: |
           existing="$(gh issue list --state open --json number,title \
             --jq "map(select(.title == \"$TITLE\")) | .[0].number // empty")"
