@@ -23,7 +23,11 @@ on:
       - 'docs/**'
       - '*.md'
   # The update workflow pushes with its job's own token, and GitHub starts no
-  # `push` run for such a push. Its commits arrive here when it completes.
+  # `push` run for such a push. Its commits arrive here when it completes,
+  # which it does every hour, whether it pushed or not: each completion looks
+  # at main's head again, so a part that has not passed there (it failed, or
+  # its job got no runner) is tried again within the hour, and one that passed
+  # costs no macOS runner.
   workflow_run:
     workflows: [Update flake inputs]
     types: [completed]
@@ -39,16 +43,11 @@ jobs:
   # derivations, evaluated here on Linux, and by the files that build or check
   # them, and are remembered apart: most commits change neither, and a bump of
   # the mod alone rebuilds no package. A run that finds both among those that
-  # passed ends green because that exact pair passed before. What failed is
-  # done again by the next run, and a list that cannot be evaluated here is
-  # built anyway, so the build fails where it is reported. A run started by
-  # hand does both.
+  # passed ends green because that exact pair passed before. What failed or
+  # never ran is done again by the next run, within the hour, and a list that
+  # cannot be evaluated here is built anyway, so the build fails where it is
+  # reported. A run started by hand does both.
   decide:
-    # The update workflow completes every hour, mostly without having pushed
-    # anything: main moved only when its head is not the commit that run
-    # started from. A completion that pushed nothing starts no check, and the
-    # last verdict stands, a failure's issue included.
-    if: github.event_name != 'workflow_run' || github.sha != github.event.workflow_run.head_sha
     runs-on: ubuntu-latest
     outputs:
       parts: ${{ steps.parts.outputs.parts }}
