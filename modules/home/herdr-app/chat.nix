@@ -8,7 +8,7 @@
 }:
 stdenvNoCC.mkDerivation {
   pname = "herdr-chat";
-  version = "0-unstable-2026-12-10";
+  version = "0-unstable-2026-12-11";
 
   # Tom's fork of azaeldrm/herdr-chat, a young single-author project: upstream
   # plus OMP (its chat, its slash commands with their choices, a status line
@@ -17,7 +17,8 @@ stdenvNoCC.mkDerivation {
   # its ask form shown whole and
   # answered from the card, and its approvals, confirmations and pickers as
   # cards too, from the OMP extension in omp/ and OMP's screen), and pictures
-  # in agents' replies, copied from the agent's machine; on the fork's
+  # in agents' replies and the ones their tools looked at, copied from the
+  # agent's machine; on the fork's
   # `omp` branch; it needs Herdr 0.1.16's mod API. A
   # Herdr mod is unsandboxed code with the user's access; upstream was read
   # before forking (it runs python3, hc, sh, env and rm, and opens no network
@@ -28,8 +29,8 @@ stdenvNoCC.mkDerivation {
   src = fetchFromGitHub {
     owner = "tomkoreny";
     repo = "herdr-chat";
-    rev = "44df53b38f8a8acb4fbcfc09f97f185e63421433";
-    hash = "sha256-bjElvhu6agjYhU01Zcs2GEMEZJA3+4w9jvQsMGyStSQ=";
+    rev = "b0662c945d4bee05bd8f3ce59321b07aed655351";
+    hash = "sha256-cU72siwZ83hqCccXxyln0tpL9+cPV93rpLOXXa+1NG0=";
   };
 
   dontConfigure = true;
