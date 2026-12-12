@@ -170,7 +170,7 @@ let
   # selected style.
   catppuccinStylusExport = pkgs.fetchurl {
     url = "https://github.com/catppuccin/userstyles/releases/download/all-userstyles-export/import.json";
-    hash = "sha256-AZ7f1sZJUtNM5iPb0g3guEUa6/pHi2NZ7ajtFLhd3Ck=";
+    hash = "sha256-+T3wPYLa/YMYUfv9lqSh8OFiJ804pUApYsBqZrjuUjM=";
   };
   # Upstream migrated the standard library to a versioned path and left
   # lib/lib.less as a two-line shim that imports this file. The shim is a moving

@@ -5,13 +5,13 @@
 }:
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "moshi-hook";
-  version = "0.4.79";
+  version = "0.4.80";
 
   # Upstream publishes only prebuilt archives on its CDN (the Homebrew tap
   # points at the same files). The hash matches upstream's checksums.txt.
   src = fetchurl {
     url = "https://cdn.getmoshi.app/hook/v${finalAttrs.version}/moshi-hook_Linux_x86_64.tar.gz";
-    hash = "sha256-uTabcu9vxCC8n8Yf/jHF8rc/NDYCGdm0jGxLgBcu5tc=";
+    hash = "sha256-GqAMJlKMKQamzke/T+NFnmZuwa9AQ7CVu9Lz2nTRfoU=";
   };
 
   sourceRoot = ".";
