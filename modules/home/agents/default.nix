@@ -69,6 +69,13 @@ let
     ''}
     exec ${lib.getExe ompPackage} "$@"
   '';
+  # Save resets for the last half hour unless a quota block would cost at least an hour.
+  savedResetPolicy = {
+    autoRedeem5h = "yes";
+    autoRedeemWeekly = "yes";
+    minBlockedMinutes = 60;
+    salvageHorizonHours = 0.5;
+  };
   accentLight = common.stylix.accentLight;
 
   # OMP picks a theme slot from the terminal background, so the light slot needs
@@ -209,6 +216,8 @@ in
     # them, so change settings here rather than in the TUI.
     programs.omp.settings = {
       providers.webSearchOrder = [ ];
+      codexResets = savedResetPolicy;
+      claudeResets = savedResetPolicy // { autoRedeemFable = "yes"; };
       # Off: OMP runs inside Herdr panes, and since OMP 18.1.12 this toast is
       # routed through `herdr notification show`, which duplicates Herdr's own
       # agent-state "omp finished" toast (the one the Quickshell bar reconciles
