@@ -83,6 +83,11 @@ sudo yggdrasilctl -endpoint=unix:///var/run/yggdrasil.sock getPeers
 to connect between the two hosts or to other Yggdrasil nodes. Host services must
 still listen on IPv6, and the local firewall must permit their ports.
 
+On macOS, waking the Mac or changing networks triggers a retry for disconnected
+peers as soon as the network is ready. A second check eight seconds later covers
+connections still timing out. Healthy connections stay open, and offline peers
+keep their normal retry schedule between network changes.
+
 ## Service status and logs
 
 NixOS:
@@ -97,8 +102,10 @@ macOS:
 ```console
 launchctl print gui/$(id -u)/org.nixos.i2pd
 sudo launchctl print system/org.nixos.yggdrasil
+sudo launchctl print system/org.nixos.yggdrasil-reconnect
 tail -f ~/Library/Logs/i2pd.log
 sudo tail -f /var/log/yggdrasil.log
+sudo tail -f /var/log/yggdrasil-reconnect.log  # errors only
 ```
 
 The macOS i2pd state is stored in

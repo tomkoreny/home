@@ -55,6 +55,41 @@ let
     }
   );
 
+  watchNetwork = pkgs.runCommandCC "watch-network" { } ''
+    $CC -O2 -Wall -fblocks -framework Network -framework IOKit ${./watch-network.c} -o "$out"
+  '';
+  reconnect = pkgs.writeShellScript "yggdrasil-reconnect" ''
+    set -euo pipefail
+    config=$1
+    jq=${lib.getExe pkgs.jq}
+    endpoint=$("$jq" -er .AdminListen "$config")
+    ctl() {
+      ${lib.getExe' pkgs.coreutils "timeout"} 5 \
+        ${lib.getExe' pkgs.yggdrasil "yggdrasilctl"} -endpoint="$endpoint" "$@"
+    }
+
+    ${watchNetwork} | while read -r event; do
+      if ! status=$(ctl -json getPeers); then
+        echo "Cannot read Yggdrasil peers: $status" >&2
+        continue
+      fi
+
+      # getPeers omits query parameters. Match by the bare URI but always
+      # dial with the configured key pins and other options intact.
+      "$jq" -r --slurpfile config "$config" '
+        [.peers[] | select(.up == false and .inbound == false) | .remote] as $down
+        | $config[0].Peers[] | select(split("?")[0] | IN($down[]))
+      ' <<< "$status" | while IFS= read -r peer; do
+        # In Yggdrasil 0.5.15 addPeer wakes the existing retry timer before
+        # returning this error. Removing the peer first would drop live links.
+        if ! result=$(ctl addPeer "uri=$peer") &&
+           [[ "$result" != "Admin socket returned an error: peer is already configured" ]]; then
+          echo "Cannot retry ''${peer%%\?*}: $result" >&2
+        fi
+      done
+    done
+  '';
+
   # Yggdrasil is a public mesh: any node on it can route to this Mac's
   # address. Nothing filtered that path, so every listener here (Screen
   # Sharing, AirPlay, a container's published port) answered from the mesh,
@@ -155,6 +190,17 @@ in
         RunAtLoad = true;
         StandardOutPath = "/var/log/yggdrasil.log";
         StandardErrorPath = "/var/log/yggdrasil.log";
+      };
+    };
+
+    launchd.daemons.yggdrasil-reconnect = {
+      command = "${reconnect} ${yggdrasilConfig}";
+      serviceConfig = {
+        # The admin socket is root:daemon, mode 0660. No private key needed.
+        UserName = "daemon";
+        RunAtLoad = true;
+        KeepAlive = true;
+        StandardErrorPath = "/var/log/yggdrasil-reconnect.log";
       };
     };
 
