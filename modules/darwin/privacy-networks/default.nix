@@ -55,6 +55,7 @@ let
     }
   );
 
+  reconnectLog = "/var/log/yggdrasil-reconnect.log";
   watchNetwork = pkgs.runCommandCC "watch-network" { } ''
     $CC -O2 -Wall -fblocks -framework Network -framework IOKit ${./watch-network.c} -o "$out"
   '';
@@ -193,6 +194,13 @@ in
       };
     };
 
+    # launchd opens stderr as the job user, which cannot create files in /var/log.
+    system.activationScripts.launchd.text = lib.mkBefore ''
+      if [ ! -e ${reconnectLog} ]; then
+        /usr/bin/install -m 0640 -o daemon -g daemon /dev/null ${reconnectLog}
+      fi
+    '';
+
     launchd.daemons.yggdrasil-reconnect = {
       command = "${reconnect} ${yggdrasilConfig}";
       serviceConfig = {
@@ -200,7 +208,7 @@ in
         UserName = "daemon";
         RunAtLoad = true;
         KeepAlive = true;
-        StandardErrorPath = "/var/log/yggdrasil-reconnect.log";
+        StandardErrorPath = reconnectLog;
       };
     };
 
