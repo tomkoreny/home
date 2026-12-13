@@ -111,26 +111,35 @@ sudo tail -f /var/log/yggdrasil-reconnect.log  # errors only
 The macOS i2pd state is stored in
 `~/Library/Application Support/i2pd`. NixOS stores it in `/var/lib/i2pd`.
 
-## Home IPv4 tunnel (macOS)
+## Home tunnel (macOS)
 
-`tomkoreny.darwin.home-tunnel` gives the Mac home IPv4 on networks that only
-provide IPv6. The last entry in `yggdrasil.peers` is the homelab gateway
-(`ygg.tomkoreny.com`); WireGuard interface `home` (10.72.72.2) runs over
-Yggdrasil to it and routes nothing on its own. The
-`home-tunnel-ipv4-failover` daemon probes IPv4 on the physical uplink every
-5 s; tunnel interfaces (`utun`, `ppp`, `ipsec`) never count as the uplink.
-After two failed rounds it routes `0.0.0.0/1` and `128.0.0.0/1` into
-the tunnel, pins the IPv4 Yggdrasil peers to the physical gateway, adds a
-scoped default for the uplink so the probe keeps testing the local path, and
-moves other programs' static host pins on the uplink into the tunnel. After
-three good rounds it undoes all of that.
-Every switch stops the daemons listed in `restartOnSwitch` with SIGTERM, so
-they remove their own routes, and starts them again.
+`tomkoreny.darwin.home-tunnel` borrows the missing IP family over WireGuard
+through Yggdrasil. On IPv4-only Wi-Fi the Mac reaches home through public
+Yggdrasil peers. With IPv6 it can also dial `ygg.tomkoreny.com` directly.
+
+`home-tunnel-failover` checks both physical connections every five seconds.
+After two failures with the other family working, it checks that the tunnel
+can carry the missing traffic before switching. Three successful physical
+checks restore the local path. With both families working or both offline,
+no automatic override is needed.
+
+- On IPv4-only networks, public IPv6 (`2000::/3`) goes home. So does
+  `10.11.0.20`, the private address returned for `*.home.tomkoreny.com`
+  by resolvers that only supply IPv4. Other IPv4 traffic stays local.
+- On IPv6-only networks, `0.0.0.0/1` and `128.0.0.0/1` go home. VPN server
+  routes follow IPv4 and `restartOnSwitch` services reconnect.
+- Both modes keep Yggdrasil's own connections outside the tunnel.
+
+Check the log and test either family without switching Wi-Fi. Binding a
+request to the tunnel uses its interface-specific routes even on standby.
 
 ```console
-sudo tail -f /var/log/home-tunnel-failover.log
-sudo wg show "$(sudo cat /var/run/wireguard/home.name)"
-cat /var/run/home-tunnel-failover.state   # routes the daemon installed
+tail -f /var/log/home-tunnel-failover.log
+tun=$(sudo cat /var/run/wireguard/home.name)
+sudo wg show "$tun"
+curl -4 --interface "$tun" https://api.ipify.org
+curl -6 --interface "$tun" https://api6.ipify.org
+cat /var/run/home-tunnel-failover.state   # present only while overriding routes
 ```
 
 ## Rotate a Yggdrasil identity

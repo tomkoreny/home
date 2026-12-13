@@ -75,7 +75,7 @@ rec {
   #
   # The last entry is the homelab gateway (homeGateway below). Both hosts
   # peer with it on purpose: it allowlists both keys, gives NixOS a direct
-  # path home and carries the Mac's IPv4 fallback tunnel.
+  # path home and carries the Mac's fallback tunnel.
   yggdrasil.peers = [
     "tls://waw01.yggdrasil.hosted-by.skhron.eu:8884?key=030602cee88a761c68f5f14e1dad430f25238a703b69dc382321a38f833035b0"
     "tls://37.205.14.171:993?key=0009e16b9e3afe7b13c3612560410434d3dfc70c8a8a0a63e51e0470cb8124f6"
@@ -103,11 +103,11 @@ rec {
     endpoint = "http://[${yggdrasil.addresses.nixos}]:${toString rex.port}";
   };
 
-  # Homelab IPv4 gateway (the ygg-gateway pod). It is a Yggdrasil node that
-  # also runs a WireGuard server on its Yggdrasil address and masquerades the
-  # tunnel's IPv4 out of the home uplink, so the Mac can borrow home IPv4 on
-  # networks that only give it IPv6 (modules/darwin/home-tunnel).
+  # The homelab ygg-gateway pod carries either missing IP family over
+  # WireGuard. The tunnel addresses survive public prefix changes.
   homeGateway = {
+    # Private A record shared by *.home.tomkoreny.com.
+    ingress = "10.11.0.20";
     yggdrasil = {
       # AAAA-only name for the gateway's IPv6 LoadBalancer VIP; UDP 443.
       peer = "quic://ygg.tomkoreny.com:443?key=3b6a99126b3d672594dec98b059a87de771d294710b4d356c3bec8564328ab01";
@@ -123,8 +123,14 @@ rec {
       # Tunnel addresses. The gateway knows the Mac as one peer:
       #   macos: YimFoZzzpO0Qs74CsWynh30TmcDORM8c9xpHr43+Ki4=
       addresses = {
-        gateway = "10.72.72.1/24";
-        macos = "10.72.72.2/32";
+        gateway = [
+          "10.72.72.1/24"
+          "fd8c:9e21:7a62:72::1/64"
+        ];
+        macos = [
+          "10.72.72.2/32"
+          "fd8c:9e21:7a62:72::2/128"
+        ];
       };
     };
   };

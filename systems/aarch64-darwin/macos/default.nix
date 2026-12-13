@@ -56,7 +56,7 @@ in
   tomkoreny.darwin.vpn.enable = true;
   # Always-on split-tunnel WireGuard link (10.71.71.2, internal routes only).
   tomkoreny.darwin.wireguard.enable = true;
-  # IPv4 via home when the local network has none; strongSwan reconnects over the new path on each switch.
+  # Borrow the missing IP family from home. Only IPv4 switches affect strongSwan.
   tomkoreny.darwin.home-tunnel = {
     enable = true;
     restartOnSwitch = [ "org.nixos.strongswan" ];

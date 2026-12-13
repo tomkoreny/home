@@ -97,7 +97,7 @@ let
   # as a probe from NixOS showed on 2026-11-14. These pf rules admit what this
   # Mac starts itself and, from the mesh, only the NixOS desktop (its ssh, for
   # Herdr and administration, and its ping) and the home gateway's WireGuard
-  # answers, which carry the IPv4 fallback tunnel (modules/darwin/home-tunnel).
+  # answers, which carry the fallback tunnel (modules/darwin/home-tunnel).
   # The Mac starts that tunnel too, so the first rule already covers it; the
   # explicit rule keeps it working should the state for it ever lapse.
   #
