@@ -7,6 +7,7 @@
 # exclude list below) and minus iCloud Drive, whose files macOS may keep
 # online-only: reading one downloads it, and a backup would download them all.
 #
+# Recover the age keyring separately: it unlocks the repository password.
 # What stays out: everything outside /Users. Checked there so far is only
 # Homebrew's service data in /opt/homebrew/var, where a database would live.
 # Since 2026-11-15 no database server is installed there: the PostgreSQL and
@@ -104,6 +105,7 @@ let
   excludeFile = pkgs.writeText "mac-backup-exclude" (
     lib.concatLines (
       [
+        "/Users/*/.config/sops/age"
         # iCloud Drive and other cloud folders; Desktop and Documents are in
         # iCloud Drive on this Mac.
         "/Users/*/Library/Mobile Documents"

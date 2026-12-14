@@ -15,6 +15,7 @@
 # The repository password and the MinIO credentials are in
 # secrets/restic/desktop.yaml. The password is the only way into the
 # repository, so it also has to exist somewhere that is not this machine.
+# Recover the user and system age identities separately before activation.
 {
   config,
   lib,
@@ -102,8 +103,6 @@ in
       paths = [
         "/home"
         "/etc/secureboot"
-        # Restore both identities before the first activation after a reinstall.
-        config.sops.age.keyFile
         "/etc/ssh"
         "/var/lib/bluetooth" # pairings
         "/var/lib/nixos" # uid and gid assignments
@@ -111,10 +110,10 @@ in
         dumpDir
       ];
 
-      # Only what can be downloaded or rebuilt again. Each entry names the
-      # regenerable subdirectory itself, never a parent that also holds
-      # something a person made: saves, generated images, volume data.
       exclude = [
+        # Keep the identities that unlock the repository password out of restic.
+        "/home/*/.config/sops/age"
+        # Exclude only regenerable subdirectories, not saves or volume data.
         # Child by child, so that `keep` can bring one of them back.
         "/home/*/.cache/*"
         "/home/*/.npm"
