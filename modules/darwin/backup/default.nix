@@ -1,4 +1,4 @@
-# Backup of this Mac with restic to the homelab's MinIO (bucket `macos` on the
+# Backup of this Mac with restic to the homelab's MinIO (bucket `macos-v2` on the
 # storage container), the counterpart of modules/nixos/desktop-backup. The
 # homelab mirrors its buckets to Backblaze B2 every night, and that mirror is
 # the off-site copy.
@@ -78,7 +78,7 @@ let
   homePrefix = "2a0d:3344:78f0:9f";
   # Plain HTTP inside the home network; restic encrypts everything before it
   # leaves this machine.
-  repository = "s3:http://[${minioHost}]:${minioPort}/macos";
+  repository = "s3:http://[${minioHost}]:${minioPort}/macos-v2";
   password = config.sops.secrets."mac-backup/password".path;
   s3Credentials = config.sops.secrets."mac-backup/s3-credentials".path;
   cacheDir = "/Library/Caches/mac-backup";

@@ -1,4 +1,4 @@
-# Nightly restic backup of this desktop to the homelab's MinIO (bucket `desktop`
+# Nightly restic backup of this desktop to the homelab's MinIO (bucket `desktop-v2`
 # on the storage container). The homelab mirrors its buckets to Backblaze B2
 # every night (homelab-services: clusters/proxmox-lab/proxmox/offsite-sync),
 # and that mirror is the off-site copy. The bucket is versioned and the mirror
@@ -95,8 +95,7 @@ in
     services.restic.backups.desktop = {
       # Plain HTTP on the private storage VLAN; restic encrypts everything
       # before it leaves this machine.
-      repository = "s3:http://10.10.50.33:9000/desktop";
-      initialize = true;
+      repository = "s3:http://10.10.50.33:9000/desktop-v2";
       passwordFile = config.sops.secrets."desktop-backup/password".path;
       environmentFile = config.sops.secrets."desktop-backup/s3-env".path;
 
