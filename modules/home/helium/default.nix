@@ -939,12 +939,16 @@ let
   sharedExtensions = [
     "${browserChromeTheme}"
     "${stylusManaged}"
-  ] ++ lib.optional (config.home.username == "tom") "${./youtube}";
+  ]
+  ++ lib.optional (config.home.username == "tom") "${./youtube}";
+  # Let Chromium restore its own windows and tabs. The startup preference in
+  # Secure Preferences is integrity-checked and cannot be seeded as plain JSON.
+  restoreSession = lib.optionalString (config.home.username == "tom") "--restore-last-session";
   # Native Wayland applies Hyprland's per-monitor fractional scale. XWayland
   # stays unscaled by policy and makes Chromium's UI too small on HiDPI outputs.
   helium-browser = pkgs.writeShellScriptBin "helium-browser" ''
     ${heliumSeedExtensions} "''${XDG_CONFIG_HOME:-$HOME/.config}/net.imput.helium" || true
-    exec ${lib.getExe heliumAppImage} --ozone-platform=wayland \
+    exec ${lib.getExe heliumAppImage} --ozone-platform=wayland ${restoreSession} \
       ${lib.optionalString ompRelayEnabled "--silent-debugger-extension-api"} \
       --load-extension=${
         lib.concatStringsSep "," (
@@ -962,7 +966,7 @@ let
   heliumMacDataDir = "Library/Application Support/net.imput.helium";
   helium-launch = pkgs.writeShellScript "helium-launch" ''
     ${heliumSeedExtensions} "$HOME/${heliumMacDataDir}" || true
-    exec /Applications/Helium.app/Contents/MacOS/Helium \
+    exec /Applications/Helium.app/Contents/MacOS/Helium ${restoreSession} \
       --silent-debugger-extension-api \
       --load-extension=${
         lib.concatStringsSep "," (
@@ -1006,6 +1010,7 @@ lib.mkIf config.tomkoreny.desktop.enable {
     "search.customSuggest" = lib.replaceStrings [ "{searchTerms}" ] [ "%s" ] searxng.suggestUrl;
     look = "dark";
     "tabs.compact" = true;
+    "start.fresh" = false;
     "home.theme" = "solid";
     "home.tuning" = builtins.toJSON { solid = backgroundColor; };
     "sites.scripts" = true;

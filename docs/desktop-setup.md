@@ -38,6 +38,13 @@ keybind decision:
 Screenshots use **hyprshot** (→ `~/Pictures` + clipboard). Clipboard history
 uses **cliphist**.
 
+## Browser startup
+
+Tom's Helium and Search reopen the windows and tabs left open at quit.
+On macOS, use **Cmd+Q** while the windows are still open. Closing a tab
+first removes it from the session. With nothing to restore, the browser
+opens a new tab. **Caps+B** still opens a new window if Helium is running.
+
 ## YouTube in the browser
 
 In Tom's Helium on macOS and NixOS and Search on macOS, use **−** and **+**
