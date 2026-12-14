@@ -334,7 +334,9 @@ theme Teams selects.
 ## Applying a change
 
 After changing a shared color or font, apply the configuration with `sw` and
-fully quit and reopen Helium. Nothing needs importing by hand.
+fully quit and reopen Helium. On macOS, use `Caps + B` to reopen it. Like
+the login agent, this loads the **Tom OLED Black** theme used on NixOS for the
+tab strip and toolbar. Starting from the Dock after quitting skips the launcher.
 
 ## How the imports are automated
 

@@ -936,6 +936,10 @@ let
       lib.getExe (import ../packages/omp.nix { inherit inputs pkgs; })
     } browser-relay install --dir "$out"
   '';
+  sharedExtensions = [
+    "${browserChromeTheme}"
+    "${stylusManaged}"
+  ];
   # Native Wayland applies Hyprland's per-monitor fractional scale. XWayland
   # stays unscaled by policy and makes Chromium's UI too small on HiDPI outputs.
   helium-browser = pkgs.writeShellScriptBin "helium-browser" ''
@@ -944,20 +948,14 @@ let
       ${lib.optionalString ompRelayEnabled "--silent-debugger-extension-api"} \
       --load-extension=${
         lib.concatStringsSep "," (
-          [
-            "${browserChromeTheme}"
-            "${stylusManaged}"
-          ]
+          sharedExtensions
           ++ lib.optional config.tomkoreny.web-playback.enable "${../web-playback/extension}"
           ++ lib.optional ompRelayEnabled "${ompRelayExtension}"
         )
       } "$@"
   '';
-  # macOS runs the Homebrew app. The login agent below starts it through this
-  # launcher so Helium gets the same treatment as on Linux: the patched Stylus,
-  # the OMP Browser Relay extension, and the switch that suppresses Chromium's
-  # "'…' started debugging this browser" infobar raised whenever the relay
-  # attaches via chrome.debugger.
+  # The login agent and Caps+B both start the Homebrew app through this
+  # launcher so a cold start loads the same theme and Stylus build as Linux.
   # A cold Dock launch after quitting skips the launcher; Helium then runs the
   # store Stylus (same styles, no import) without the relay, and keeps the last
   # seeded settings.
@@ -968,7 +966,7 @@ let
       --silent-debugger-extension-api \
       --load-extension=${
         lib.concatStringsSep "," (
-          [ "${stylusManaged}" ]
+          sharedExtensions
           ++ lib.optional searxngEnabled "${searxngExtension}"
           ++ lib.optional ompRelayEnabled "${ompRelayExtension}"
         )
