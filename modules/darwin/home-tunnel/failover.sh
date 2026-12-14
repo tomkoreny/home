@@ -381,13 +381,18 @@ move_pins() {
     [[ $netif == "$PHYS_IF" && $flags == *G* && $flags == *S* ]] || continue
     # Delete and re-add: `route change` keeps the old interface on the
     # entry. In between, the /1 halves already carry the address home.
-    "$ROUTE" -n delete -inet -host "$ip" >/dev/null 2>&1
+    if ! "$ROUTE" -n delete -inet -host "$ip" >/dev/null 2>&1; then
+      warn "removing the $ip pin via $gw failed"
+      continue
+    fi
     if "$ROUTE" -n add -inet -host "$ip" "${target[@]}" >/dev/null 2>&1; then
       MOVED[$ip]=$gw
       log "moved the $ip pin (via $gw) into $WG_INTERFACE"
       moved=0
+    elif "$ROUTE" -n add -inet -host "$ip" "$gw" >/dev/null 2>&1; then
+      warn "moving the $ip pin into $WG_INTERFACE failed; restored it via $gw"
     else
-      warn "moving the $ip pin into $WG_INTERFACE failed"
+      warn "moving the $ip pin into $WG_INTERFACE and restoring it via $gw both failed"
     fi
   done
   return $moved
