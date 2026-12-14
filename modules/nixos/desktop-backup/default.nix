@@ -102,8 +102,8 @@ in
       paths = [
         "/home"
         "/etc/secureboot"
-        # Host keys: one of the two keys the sops secrets are encrypted to is
-        # derived from the ed25519 one, so a reinstall needs it back.
+        # Restore both identities before the first activation after a reinstall.
+        config.sops.age.keyFile
         "/etc/ssh"
         "/var/lib/bluetooth" # pairings
         "/var/lib/nixos" # uid and gid assignments

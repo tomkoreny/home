@@ -16,6 +16,16 @@ let
   upgradeRepo = "https://github.com/tomkoreny/home";
 in
 {
+  # Restore this post-quantum identity before activation. SSH host keys
+  # cannot replace it, and Tom's home need not be mounted yet.
+  sops = {
+    age = {
+      keyFile = "/var/lib/sops-nix/key.txt";
+      sshKeyPaths = [ ];
+    };
+    gnupg.sshKeyPaths = [ ];
+  };
+
   tomkoreny.nixos = {
     # TCP tuning + IPv6 privacy-address fixes (modules/nixos is auto-imported)
     networking-fixes.enable = true;
