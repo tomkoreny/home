@@ -306,7 +306,12 @@ def spaces(args: list[str]) -> None:
     if (current == 0xFF000000) == single:
         sketchybar(*commands)
         return
-    commands += ["--bar", f"color={'0xff000000' if single else '0x00000000'}"]
+    # AeroSpace tiles at y=38 pt on the notched display. Only the opaque bar
+    # overlaps the first point of the window to cover the macOS hairline.
+    commands += [
+        "--bar", f"color={'0xff000000' if single else '0x00000000'}",
+        f"notch_display_height={39 if single else 38}",
+    ]
     for island in ("workspace", "status"):
         commands += [
             "--set", island,

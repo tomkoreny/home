@@ -481,7 +481,11 @@ switch; hidden when AeroSpace is off, see
 front app name. When the focused workspace has exactly one tiled window, the
 bar turns solid black and both islands go flat (no border, square corners),
 like `singleWindowMode` on Linux; SketchyBar has one bar for all displays, so
-the focused monitor decides. The status island on the right holds, in order, the
+the focused monitor decides. On the built-in display the black bar extends
+one point over the window's top edge to hide the thin grey line. The transparent
+bar stops at the window edge.
+
+The status island on the right holds, in order, the
 auto-upgrade warning, herdr, timers, AI usage (one slot per account: the
 provider logo, tinted by the lowest limit, beside the same windows as the
 Linux bar, one 9 pt line each), Notion tasks, work tasks, clock, and battery.
