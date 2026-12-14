@@ -1,6 +1,5 @@
-# Helium's site appearance for Search (com.officecommun.search, macOS), built
-# from the same artifacts: the patched Stylus's managed-styles.json and
-# YouTube favicon script, and the Dark Reader settings.
+# Helium's site appearance and YouTube controls for Search on macOS, built
+# from the same Stylus styles, content scripts and Dark Reader settings.
 #
 # The styles become Search's own page scripts rather than a Stylus loaded from
 # a folder. Search gives an unpacked extension an ID from the folder's real
@@ -28,7 +27,7 @@ let
     less_bin=$(readlink -f ${pkgs.lessc}/bin/lessc)
     node ${./search-styles.mjs} "$(dirname "$less_bin")/../lib/less-node/index.js" \
       ${stylusManaged}/managed-styles.json ${stylusManaged}/youtube-favicon.js \
-      ${scriptPrefix} "$out"
+      ${./youtube} ${scriptPrefix} "$out"
   '';
 
   # Dark Reader keeps its settings as top-level keys of chrome.storage.local,

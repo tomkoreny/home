@@ -38,6 +38,19 @@ keybind decision:
 Screenshots use **hyprshot** (→ `~/Pictures` + clipboard). Clipboard history
 uses **cliphist**.
 
+## YouTube in the browser
+
+In Tom's Helium on macOS and NixOS and Search on macOS, use **−** and **+**
+beside the playback time or press **<** and **>** to change speed in 0.25×
+steps from 0.25× to 4×. Click the speed to return to 1×. On narrow players
+the controls sit above the timeline.
+
+Shorts are hidden from navigation, feeds and search. A direct Shorts link
+opens the same video in the regular player.
+
+After a rebuild, quit and reopen the browser. On macOS, use **Caps+B** to
+start Helium, since a cold start from the Dock skips its extensions.
+
 ## YouTube and Twitch in mpv
 
 Enabled for `tom@nixos` through `tomkoreny.web-playback.enable`. The launcher,

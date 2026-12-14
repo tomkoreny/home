@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "YouTube playback controls",
+  "version": "1.0.0",
+  "description": "Adjust playback up to 4×, hide Shorts and open shared Shorts in the regular player.",
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*", "https://youtube.com/*", "https://m.youtube.com/*"],
+      "js": ["controls.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

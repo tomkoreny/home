@@ -6,11 +6,11 @@
 // page script it becomes applies the sections that match the page by Stylus's
 // rules, as a stylesheet adopted by the document.
 //
-// Usage: node search-styles.mjs <less module> <managed-styles.json> <youtube-favicon.js> <file prefix> <out>
+// Usage: node search-styles.mjs <less module> <managed-styles.json> <youtube-favicon.js> <youtube dir> <file prefix> <out>
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const [lessModule, stylesPath, faviconPath, prefix, out] = process.argv.slice(2);
+const [lessModule, stylesPath, faviconPath, youtubeDir, prefix, out] = process.argv.slice(2);
 const { default: less } = await import(lessModule);
 
 // Search skips a script over 1 MiB (UserScripts.sizeLimit).
@@ -282,6 +282,20 @@ write(
     ["run-at", "document-start"],
     ["noframes", ""],
   ]) + readFileSync(faviconPath, "utf8"),
+);
+
+// Use the same host scope and script as the Helium extension.
+const youtube = JSON.parse(readFileSync(join(youtubeDir, "manifest.json"), "utf8"));
+const [controls] = youtube.content_scripts;
+write(
+  `${prefix}${String(items.length + 2).padStart(2, "0")}-youtube-controls.js`,
+  header([
+    ["name", youtube.name],
+    ["description", youtube.description],
+    ...controls.matches.map((pattern) => ["match", pattern]),
+    ["run-at", "document-start"],
+    ["noframes", ""],
+  ]) + readFileSync(join(youtubeDir, controls.js[0]), "utf8"),
 );
 
 console.log(written.join("\n"));
