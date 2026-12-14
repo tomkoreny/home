@@ -113,15 +113,24 @@ The macOS i2pd state is stored in
 
 ## Home tunnel (macOS)
 
-`tomkoreny.darwin.home-tunnel` borrows the missing IP family over WireGuard
-through Yggdrasil. On IPv4-only Wi-Fi the Mac reaches home through public
-Yggdrasil peers. With IPv6 it can also dial `ygg.tomkoreny.com` directly.
+`tomkoreny.darwin.home-tunnel` uses WireGuard through Yggdrasil. On IPv4-only
+Wi-Fi the Mac reaches home through public Yggdrasil peers. With IPv6 it can
+also dial `ygg.tomkoreny.com` directly. The Mac and gateway share an extra
+random key. Rotate `secrets/wireguard/macos-home.psk` and the matching peer
+in the homelab gateway Secret together.
 
-`home-tunnel-failover` checks both physical connections every five seconds.
-After two failures with the other family working, it checks that the tunnel
-can carry the missing traffic before switching. Three successful physical
-checks restore the local path. With both families working or both offline,
-no automatic override is needed.
+Away from home, `home-tunnel-failover` sends internet traffic for both
+families and DNS through home. More-specific local routes, work VPNs and
+the Yggdrasil connections stay separate. This is not a kill switch: the
+Mac uses the local network until the tunnel passes both probes and switches
+back to local access if either probe fails, including for hotel logins.
+
+The home router's link-local IPv6 address (`homeRouter`) identifies home
+without asking for Wi-Fi location access. This is a routing hint, not proof
+of network identity. At home the Mac normally stays on the local network.
+The daemon checks both physical connections every five seconds. After two
+failures with the other family working, it checks the tunnel before switching.
+Three successful physical checks restore the local path.
 
 - On IPv4-only networks, public IPv6 (`2000::/3`) goes home. So does
   `10.11.0.20`, the private address returned for `*.home.tomkoreny.com`
@@ -139,7 +148,8 @@ tun=$(sudo cat /var/run/wireguard/home.name)
 sudo wg show "$tun"
 curl -4 --interface "$tun" https://api.ipify.org
 curl -6 --interface "$tun" https://api6.ipify.org
-cat /var/run/home-tunnel-failover.state   # present only while overriding routes
+cat /var/run/home-tunnel-failover.*.state   # one per overridden family
+scutil --dns | head -15                     # home resolver when fully tunneled
 ```
 
 ## Rotate a Yggdrasil identity

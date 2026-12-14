@@ -1,9 +1,7 @@
 # shellcheck shell=bash
-# Borrow a missing IP family over the working one. Never send Yggdrasil's
-# own connections through the WireGuard tunnel that runs over them.
-# default.nix supplies WG_INTERFACE, INGRESS, PEER_HOSTS, RESTART_LABELS
-# and TIMEOUT. Only unscoped traffic is switched here; explicit interface
-# bindings let us test the physical network and the backup independently.
+# At home, borrow a missing IP family. Elsewhere, prefer the tunnel for both.
+# Keep Yggdrasil's own peers outside the tunnel that runs over them.
+# Interface-bound probes remain independent of the unscoped routes we install.
 set -u -o pipefail
 
 ROUTE=/sbin/route
@@ -21,18 +19,21 @@ PROBE_V4=(1.1.1.1 8.8.8.8)
 PROBE_V6=(2606:4700:4700::1111 2001:4860:4860::8888)
 PROBE_PORT=443
 PROBE_TIMEOUT=3
-STATE_FILE=/var/run/home-tunnel-failover.state
+STATE_BASE=/var/run/home-tunnel-failover
+DNS_KEY=State:/Network/Service/home-tunnel/DNS
+SCUTIL=/usr/sbin/scutil
 
-# ACTIVE is 0, 4 or 6. Only one family can need a usable backup at a time.
-ACTIVE=0 STOP=0 FAMILY=4
+# 0 = direct, 4 or 6 = missing family, 46 = full tunnel.
+ACTIVE=0 NEXT=0 STOP=0 FAMILY=4 RESTART=0
 declare -A FAILS=([4]=0 [6]=0) OKS=([4]=0 [6]=0)
 declare -A UPLINK_IF=() UPLINK_GW=()
-UPLINK= PEER_REFRESH=0
-PHYS_IF= PHYS_GW= TUN_IF= PEER_SPEC=
-# The routes we own, persisted for cleanup after a crash.
-SPLIT_IF= SCOPED= INGRESS_IF=
-declare -A HOST_ROUTE=() MOVED=()
-declare -A WANT_PEER=()
+UPLINK='' PEER_REFRESH=0
+PHYS_IF='' PHYS_GW='' TUN_IF='' PEER_SPEC=''
+# Each family owns its own pins and scoped default. Only IPv4 moves VPN
+# server pins. Pin the home resolver even if guest Wi-Fi overlaps its subnet.
+declare -A SPLITS=([4]="" [6]="") SCOPES=([4]="" [6]="")
+declare -A HOST_ROUTE=() WANT_PEER=() MOVED=()
+declare -A SERVICES=([4]="" [6]="")
 # Snapshot: unscoped prefixes, host entries and per-interface defaults.
 declare -A SPLIT_ON=() HOST_ON=() SCOPED_ON=()
 # Problems already reported since the last state change.
@@ -59,7 +60,7 @@ warn() {
 # pppd can take the primary default when Wi-Fi disappears.
 read_routes() {
   local -a f
-  local i af= fi_flags= fi_netif= dest gw flags netif
+  local i af='' fi_flags='' fi_netif='' dest gw flags netif
   UPLINK_IF=() UPLINK_GW=()
   SPLIT_ON=() HOST_ON=() SCOPED_ON=()
   while read -r -a f; do
@@ -90,7 +91,7 @@ read_routes() {
       continue
     elif [[ $dest =~ ^(0|128)(\.0)*/1$ ]]; then
       SPLIT_ON[${BASH_REMATCH[1]}.0.0.0/1]=$netif
-    elif [[ $dest == 2000::/3 ]]; then
+    elif [[ $dest == 2000::/3 || $dest == ::/1 || $dest == 8000::/1 ]]; then
       SPLIT_ON[$dest]=$netif
     elif [[ $flags == *H* ]]; then
       HOST_ON[${dest%/*}]="$gw $flags $netif"
@@ -106,10 +107,13 @@ select_family() {
     AF=inet LOOPBACK=127.0.0.1
     PREFIXES=(0.0.0.0/1 128.0.0.0/1)
   else
-    # Public unicast only. Leave Yggdrasil (200::/7), LANs and other
-    # private overlays on their existing routes.
     AF=inet6 LOOPBACK=::1
-    PREFIXES=(2000::/3)
+    # More-specific routes (notably Yggdrasil's 200::/7) stay in place.
+    if (($2 == 46)); then
+      PREFIXES=(::/1 8000::/1)
+    else
+      PREFIXES=(2000::/3)
+    fi
   fi
 }
 
@@ -125,8 +129,13 @@ find_tunnel() {
 
 probe() {
   local target
-  local -n targets="PROBE_V$1"
+  local -a targets
   [[ -n $2 ]] || return 1
+  if [[ $1 == 4 ]]; then
+    targets=("${PROBE_V4[@]}")
+  else
+    targets=("${PROBE_V6[@]}")
+  fi
   for target in "${targets[@]}"; do
     "$NC" "-$1" -z -n -G "$PROBE_TIMEOUT" -b "$2" "$target" "$PROBE_PORT" \
       >/dev/null 2>&1 && return 0
@@ -134,10 +143,30 @@ probe() {
   return 1
 }
 
-# Require two failures to switch, three successes to switch back. A
-# disconnected network must not make both families depend on the tunnel.
+# The router's link-local address survives prefix rotation. macOS hides
+# the Wi-Fi name from launch daemons. Never trust a second, foreign uplink.
+at_home() {
+  local router=${UPLINK_GW[6]-}
+  [[ ${router%%\%*} == "$HOME_ROUTER" && -n ${UPLINK_IF[6]-} &&
+     ( -z ${UPLINK_IF[4]-} || ${UPLINK_IF[4]} == "${UPLINK_IF[6]}" ) ]]
+}
+
 choose_family() {
   local af
+  if ! at_home; then
+    FAILS=([4]=0 [6]=0) OKS=([4]=0 [6]=0)
+    NEXT=0
+    ((${#UPLINK_IF[@]})) || return
+    # Fail open for captive portals and a lost gateway, including when
+    # wireguard-go still owns its utun but the peer stopped responding.
+    if probe 4 "$TUN_IF" && probe 6 "$TUN_IF"; then
+      NEXT=46
+    else
+      warn "home tunnel unavailable away from home; using local network"
+    fi
+    return
+  fi
+  # At home require two failures to switch and three successes to switch back.
   for af in 4 6; do
     if probe "$af" "${UPLINK_IF[$af]-}"; then
       FAILS[$af]=0 OKS[$af]=$((OKS[$af] + 1))
@@ -147,13 +176,14 @@ choose_family() {
   done
 
   NEXT=$ACTIVE
+  ((ACTIVE == 46)) && NEXT=0
   if ((FAILS[4] >= FAILS_TO_ACTIVATE && OKS[6])); then
     NEXT=4
   elif ((FAILS[6] >= FAILS_TO_ACTIVATE && OKS[4])); then
     NEXT=6
   elif ((FAILS[4] >= FAILS_TO_ACTIVATE && FAILS[6] >= FAILS_TO_ACTIVATE)); then
     NEXT=0
-  elif ((ACTIVE && OKS[$ACTIVE] >= OKS_TO_DEACTIVATE)); then
+  elif ((NEXT && OKS[$NEXT] >= OKS_TO_DEACTIVATE)); then
     NEXT=0
   fi
 }
@@ -187,7 +217,6 @@ resolve_peers() {
       done < <(/usr/bin/dig +short +tries=1 +time=2 "$host" "$type" 2>/dev/null)
     fi
   done
-  PEER_REFRESH=$((SECONDS + 60))
 }
 
 # Where peer links must go: via the physical gateway (or straight out of a
@@ -248,15 +277,15 @@ split_present() {
 }
 
 add_split() {
-  local prefix out
+  local prefix out rollback
   local -a added=()
   for prefix in "${PREFIXES[@]}"; do
     if out=$("$ROUTE" -n add "-$AF" -net "$prefix" -interface "$1" 2>&1); then
       added+=("$prefix")
     else
       warn "routing $prefix into $1 failed: $out"
-      for prefix in "${added[@]}"; do
-        "$ROUTE" -n delete "-$AF" -net "$prefix" >/dev/null 2>&1
+      for rollback in "${added[@]}"; do
+        "$ROUTE" -n delete "-$AF" -net "$rollback" >/dev/null 2>&1
       done
       return 1
     fi
@@ -273,25 +302,31 @@ del_split() {
   SPLIT_IF=
 }
 
-# An IPv4-only resolver can return just the private A record for *.home.
-# Cover that host, not the rest of the user's working IPv4 connection.
-sync_ingress() {
-  local want= out
-  ((FAMILY == 6)) && want=$SPLIT_IF
-  if [[ -n $INGRESS_IF ]]; then
-    if host_present "$INGRESS" "if $INGRESS_IF"; then
-      [[ $INGRESS_IF == "$want" ]] && return 1
-      "$ROUTE" -n delete -inet -host "$INGRESS" >/dev/null 2>&1
+# Full tunnel needs a protected DNS route. IPv6 failover needs the ingress
+# address because a local resolver may only supply the private A record.
+sync_service() {
+  local want='' out address
+  if ((FAMILY == 4)); then
+    address=$HOME_DNS
+    ((NEXT == 46)) && want=$SPLIT_IF
+  else
+    address=$INGRESS
+    ((NEXT == 6)) && want=$SPLIT_IF
+  fi
+  if [[ -n $SERVICE_IF ]]; then
+    if host_present "$address" "if $SERVICE_IF"; then
+      [[ $SERVICE_IF == "$want" ]] && return 1
+      "$ROUTE" -n delete -inet -host "$address" >/dev/null 2>&1
     fi
-    INGRESS_IF=
+    SERVICE_IF=
     return 0
   fi
-  [[ -n $want && -z ${HOST_ON[$INGRESS]-} ]] || return 1
-  if out=$("$ROUTE" -n add -inet -host "$INGRESS" -interface "$want" 2>&1); then
-    INGRESS_IF=$want
+  [[ -n $want && -z ${HOST_ON[$address]-} ]] || return 1
+  if out=$("$ROUTE" -n add -inet -host "$address" -interface "$want" 2>&1); then
+    SERVICE_IF=$want
     return 0
   fi
-  warn "routing $INGRESS into $want failed: $out"
+  warn "routing $address into $want failed: $out"
   return 1
 }
 
@@ -374,15 +409,27 @@ restore_pins() {
   done
 }
 
+# Pins are keyed by address, which also tells us which route table owns them.
+in_family() {
+  if ((FAMILY == 4)); then
+    [[ $1 != *:* ]]
+  else
+    [[ $1 == *:* ]]
+  fi
+}
+
 save_state() {
   local ip
-  if [[ -z $SPLIT_IF && -z $INGRESS_IF && -z $SCOPED && ${#HOST_ROUTE[@]} -eq 0 && ${#MOVED[@]} -eq 0 ]]; then
+  if [[ -z $SPLIT_IF && -z $SCOPED && -z $SERVICE_IF && ${#HOST_ROUTE[@]} -eq 0 ]] &&
+     ((FAMILY == 6 || ${#MOVED[@]} == 0)); then
     "$RM" -f "$STATE_FILE"
     return
   fi
   {
-    printf 'family %s\n' "$FAMILY"
-    [[ -z $INGRESS_IF ]] || printf 'ingress %s\n' "$INGRESS_IF"
+    printf 'mode %s\n' "$NEXT"
+    if [[ -n $SERVICE_IF ]]; then
+      printf 'service %s\n' "$SERVICE_IF"
+    fi
     if [[ -n $SPLIT_IF ]]; then
       printf 'split %s\n' "$SPLIT_IF"
     fi
@@ -390,11 +437,13 @@ save_state() {
       printf 'scoped %s\n' "$SCOPED"
     fi
     for ip in "${!HOST_ROUTE[@]}"; do
-      printf 'host %s %s\n' "$ip" "${HOST_ROUTE[$ip]}"
+      in_family "$ip" && printf 'host %s %s\n' "$ip" "${HOST_ROUTE[$ip]}"
     done
-    for ip in "${!MOVED[@]}"; do
-      printf 'moved %s %s\n' "$ip" "${MOVED[$ip]}"
-    done
+    if ((FAMILY == 4)); then
+      for ip in "${!MOVED[@]}"; do
+        printf 'moved %s %s\n' "$ip" "${MOVED[$ip]}"
+      done
+    fi
   } >"$STATE_FILE"
 }
 
@@ -403,8 +452,8 @@ load_state() {
   [[ -r $STATE_FILE ]] || return 0
   while read -r kind key spec; do
     case $kind in
-    family) FAMILY=$key ;;
-    ingress) INGRESS_IF=$key ;;
+    mode) select_family "$FAMILY" "$key" ;;
+    service) SERVICE_IF=$key ;;
     split) SPLIT_IF=$key ;;
     scoped) SCOPED="$key $spec" ;;
     host) HOST_ROUTE[$key]=$spec ;;
@@ -444,9 +493,10 @@ kickstart() {
 reconcile() {
   local ip spec pinned changed=0 switched=0 ready=1
 
-  if ((ACTIVE)); then
+  if (($1)); then
     set_peer_spec
     for ip in "${!WANT_PEER[@]}"; do
+      in_family "$ip" || continue
       spec=${HOST_ROUTE[$ip]-}
       if host_present "$ip" "$PEER_SPEC"; then
         continue
@@ -469,7 +519,7 @@ reconcile() {
       changed=1
     fi
     if ((ready)) && [[ -z $SPLIT_IF ]]; then
-      if ! probe "$FAMILY" "$TUN_IF"; then
+      if ((NEXT != 46)) && ! probe "$FAMILY" "$TUN_IF"; then
         warn "no working IPv$FAMILY path through $WG_INTERFACE yet"
       elif add_split "$TUN_IF"; then
         SPLIT_IF=$TUN_IF
@@ -488,7 +538,7 @@ reconcile() {
     [[ -z $SCOPED ]] && add_scoped && changed=1
     ((FAMILY == 4)) && move_pins && changed=1
   else
-    if ((${#MOVED[@]})); then
+    if ((FAMILY == 4 && ${#MOVED[@]})); then
       restore_pins
       changed=1
     fi
@@ -502,57 +552,98 @@ reconcile() {
       changed=1
     fi
     for ip in "${!HOST_ROUTE[@]}"; do
+      in_family "$ip" || continue
       del_host "$ip"
       changed=1
     done
   fi
 
-  sync_ingress && changed=1
+  sync_service && changed=1
   ((changed)) && save_state
-  ((switched && FAMILY == 4)) && kickstart
+  ((switched && FAMILY == 4)) && RESTART=1
   return 0
 }
 
-# Removes everything recorded as installed, on start (leftovers of a killed
-# run) and on stop (nothing should keep steering IPv4 once nobody watches).
-teardown() {
-  read_routes
-  select_family "$FAMILY"
-  ACTIVE=0
-  reconcile
-  "$RM" -f "$STATE_FILE"
+# Bind the shared route operations to one family's independent state.
+sync_family() {
+  local SPLIT_IF=${SPLITS[$1]} SCOPED=${SCOPES[$1]} SERVICE_IF=${SERVICES[$1]}
+  local STATE_FILE="$STATE_BASE.$1.state"
+  select_family "$1" "$2"
+  if [[ $3 == cleanup ]]; then
+    load_state
+    reconcile 0
+    "$RM" -f "$STATE_FILE"
+  else
+    (($3)) && resolve_peers
+    reconcile 1
+  fi
+  SPLITS[$1]=$SPLIT_IF SCOPES[$1]=$SCOPED SERVICES[$1]=$SERVICE_IF
 }
 
-# Do not install the new family's routes until the old ones are gone.
+# An ephemeral catch-all resolver, never a change to saved Wi-Fi settings.
+sync_dns() {
+  if ((NEXT == 46)) && [[ -n ${SPLITS[4]} && -n ${SPLITS[6]} ]]; then
+    "$SCUTIL" <<EOF
+d.init
+d.add ServerAddresses * $HOME_DNS
+d.add SupplementalMatchDomains * ""
+d.add SearchOrder # 1
+set $DNS_KEY
+EOF
+  else
+    "$SCUTIL" <<<"remove $DNS_KEY" >/dev/null
+  fi
+}
+
+teardown() {
+  read_routes
+  NEXT=0
+  sync_dns
+  sync_family 4 "$ACTIVE" cleanup
+  sync_family 6 "$ACTIVE" cleanup
+  WANT_PEER=()
+  ACTIVE=0 UPLINK='' PEER_REFRESH=0
+}
+
+# Remove old routes before changing prefix sets. Don't restart dependent
+# services until both families and DNS have reached the new state.
 update_routes() {
+  local af refresh=0 old4=${SPLITS[4]} old6=${SPLITS[6]} old_mode=$ACTIVE
+  local uplink="${UPLINK_IF[4]-} ${UPLINK_GW[4]-} ${UPLINK_IF[6]-} ${UPLINK_GW[6]-}"
   if ((ACTIVE && ACTIVE != NEXT)); then
-    select_family "$ACTIVE"
-    ACTIVE=0
-    reconcile
-    WANT_PEER=()
-    UPLINK=
+    local desired=$NEXT
+    teardown
+    NEXT=$desired
     ((NEXT)) && read_routes
   fi
-  ((NEXT)) || return 0
-  ACTIVE=$NEXT
-  select_family "$ACTIVE"
-  local uplink="${UPLINK_IF[4]-} ${UPLINK_GW[4]-} ${UPLINK_IF[6]-} ${UPLINK_GW[6]-}"
-  if [[ $uplink != "$UPLINK" ]] || ((SECONDS >= PEER_REFRESH)); then
-    UPLINK=$uplink
-    resolve_peers
+  if ((NEXT)); then
+    if [[ $uplink != "$UPLINK" ]] || ((SECONDS >= PEER_REFRESH)); then
+      UPLINK=$uplink PEER_REFRESH=$((SECONDS + 60)) refresh=1
+    fi
+    for af in 4 6; do
+      ((NEXT == af || NEXT == 46)) && sync_family "$af" "$NEXT" "$refresh"
+    done
+    if ((NEXT == 46)) && [[ -z ${SPLITS[4]} || -z ${SPLITS[6]} || -z ${SERVICES[4]} ]]; then
+      warn "incomplete tunnel routes; restoring local network"
+      teardown
+    else
+      if [[ $old4 != "${SPLITS[4]}" || $old6 != "${SPLITS[6]}" || $old_mode != "$NEXT" ]]; then
+        sync_dns
+      fi
+      ACTIVE=$NEXT
+    fi
   fi
-  reconcile
+  if ((RESTART)); then
+    RESTART=0
+    kickstart
+  fi
 }
 
 # Signals only raise a flag: never tear down half a reconciled table.
 trap 'STOP=1' TERM INT HUP
 
-if [[ -s $STATE_FILE ]]; then
-  load_state
-  log "removing routes left by a previous run"
-  teardown
-fi
-log "started; probing physical IPv4 and IPv6 on port $PROBE_PORT every ${INTERVAL}s"
+teardown
+log "started; checking home network and tunnel every ${INTERVAL}s"
 
 while ((!STOP)); do
   read_routes
@@ -570,4 +661,5 @@ done
 
 log "stopping"
 teardown
+((RESTART)) && kickstart
 exit 0

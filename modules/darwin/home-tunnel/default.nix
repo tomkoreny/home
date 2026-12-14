@@ -4,7 +4,7 @@
   pkgs,
   ...
 }:
-# Borrow a missing IP family from home over the working one. WireGuard's
+# At home, borrow a missing IP family. Away, tunnel both families. WireGuard's
 # endpoint is inside Yggdrasil, not the gateway's public IPv6 address.
 #
 # Key handling and the daemon overrides (KeepAlive, waiting for the Nix store)
@@ -29,6 +29,8 @@ let
   failover = pkgs.writeShellScript "home-tunnel-failover" ''
     WG_INTERFACE=${lib.escapeShellArg interface}
     INGRESS=${lib.escapeShellArg gw.ingress}
+    HOME_ROUTER=${lib.escapeShellArg cfg.homeRouter}
+    HOME_DNS=10.11.0.21
     PEER_HOSTS=(${lib.escapeShellArgs (lib.unique peerHosts)})
     RESTART_LABELS=(${lib.escapeShellArgs cfg.restartOnSwitch})
     TIMEOUT=${lib.getExe' pkgs.coreutils "timeout"}
@@ -37,7 +39,13 @@ let
 in
 {
   options.tomkoreny.darwin.home-tunnel = {
-    enable = lib.mkEnableOption "IPv4 and IPv6 failover through the home WireGuard-over-Yggdrasil gateway";
+    enable = lib.mkEnableOption "automatic internet routing through the home WireGuard-over-Yggdrasil gateway";
+
+    homeRouter = lib.mkOption {
+      type = lib.types.str;
+      default = "fe80::265a:4cff:fe96:25ae";
+      description = "Home router's link-local IPv6 address, independent of the delegated prefix.";
+    };
 
     restartOnSwitch = lib.mkOption {
       type = with lib.types; listOf str;
@@ -62,13 +70,20 @@ in
       path = secretPath;
     };
 
+    sops.secrets.wireguard-home-psk = {
+      sopsFile = ../../../secrets/wireguard/macos-home.psk;
+      format = "binary";
+      owner = "root";
+      group = "wheel";
+      mode = "0400";
+    };
+
     networking.wg-quick.interfaces.${interface} = {
       address = gw.wireguard.addresses.macos;
       # Fixed rather than derived from the physical uplink, as wg-quick would:
       # the encrypted packets go into Yggdrasil, not onto that link.
       mtu = 1420;
-      # Only explicitly interface-bound clients can use the standby tunnel.
-      # The daemon adds unscoped routes only for the missing family.
+      # Keep the probes independent of the routes managed by the daemon.
       table = "off";
       postUp = ''
         tun=$(/bin/cat /var/run/wireguard/${interface}.name)
@@ -84,6 +99,7 @@ in
       peers = [
         {
           inherit (gw.wireguard) publicKey endpoint;
+          presharedKeyFile = config.sops.secrets.wireguard-home-psk.path;
           allowedIPs = [
             "0.0.0.0/0"
             "::/0"
