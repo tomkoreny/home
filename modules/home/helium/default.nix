@@ -930,12 +930,18 @@ let
   # needs Tom's logged-in session. `--silent-debugger-extension-api` hides the
   # "started debugging this browser" infobar while the relay is attached.
   ompRelayEnabled = config.home.username == "tom";
-  ompRelayExtension = pkgs.runCommand "omp-browser-relay-extension" { } ''
-    export HOME="$TMPDIR"
-    ${
-      lib.getExe (import ../packages/omp.nix { inherit inputs pkgs; })
-    } browser-relay install --dir "$out"
-  '';
+  omp = lib.getExe (import ../packages/omp.nix { inherit inputs pkgs; });
+  # Chromium derives the unpacked extension ID from its path. On Linux the
+  # launcher must use the same path that the native host registers at activation.
+  ompRelayDir = "${config.home.homeDirectory}/.omp/browser-relay/extension";
+  ompRelayExtension =
+    if pkgs.stdenv.hostPlatform.isLinux then
+      ompRelayDir
+    else
+      pkgs.runCommand "omp-browser-relay-extension" { } ''
+        export HOME="$TMPDIR"
+        ${omp} browser-relay install --dir "$out"
+      '';
   sharedExtensions = [
     "${browserChromeTheme}"
     "${stylusManaged}"
@@ -1016,6 +1022,12 @@ lib.mkIf config.tomkoreny.desktop.enable {
     "sites.scripts" = true;
     "icloud.sync" = false;
   };
+
+  home.activation.heliumOmpRelay = lib.mkIf (ompRelayEnabled && pkgs.stdenv.hostPlatform.isLinux) (
+    lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      run ${omp} browser-relay install --no-chrome --dir ${lib.escapeShellArg ompRelayDir}
+    ''
+  );
 
   home.activation.searchBrowserSettings = lib.mkIf searchEnabled (
     lib.hm.dag.entryAfter [ "writeBoundary" ] ''
