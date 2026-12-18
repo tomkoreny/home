@@ -222,24 +222,26 @@ def account_for(tier, session, interactive=False):
     host = HOSTS[tier]
     env = {**bitwarden_env(), 'BW_SESSION': session}
     # URL matching can include sibling hosts or omit entries saved for a specific path.
+    candidates = {}
     for flag, query in [('--url', f'https://{host}'), ('--search', host)]:
         result = subprocess.run([BW, 'list', 'items', flag, query, '--nointeraction'], env=env,
                                 stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
         if result.returncode:
             raise AuthError('Bitwarden CLI locked or unavailable. Run tmobile-auth login locally.')
-        matches = []
-        blocked = 0
         for item in json.loads(result.stdout):
-            login = item.get('login') or {}
-            if item.get('deletedDate') or item.get('archivedDate') or not any(
-                    matches_rancher(entry, host) for entry in login.get('uris') or []):
-                continue
-            if item.get('reprompt') or not login.get('username') or not login.get('password'):
-                blocked += 1
-            else:
-                matches.append(item)
-        if matches or blocked:
-            break
+            candidates[item['id']] = item
+
+    matches = []
+    blocked = 0
+    for item in candidates.values():
+        login = item.get('login') or {}
+        if item.get('deletedDate') or item.get('archivedDate') or not any(
+                matches_rancher(entry, host) for entry in login.get('uris') or []):
+            continue
+        if item.get('reprompt') or not login.get('username') or not login.get('password'):
+            blocked += 1
+        else:
+            matches.append(item)
     if not matches:
         if blocked:
             raise AuthError(f'{tier}: {blocked} protected or incomplete login(s) for https://{host}. '
