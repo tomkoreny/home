@@ -1,5 +1,5 @@
 { lib, pkgs, config, ... }:
-# Generates ~/.kube/config at activation time from sops-encrypted secrets.
+# Generates ~/.kube/config with a static k3s identity and two Rancher exec users.
 #
 # TLS notes:
 #  - it2go-main pins the k3s server CA (caData) and authenticates with the
@@ -7,10 +7,8 @@
 #      ssh root@157.180.115.27 cat /etc/rancher/k3s/k3s.yaml
 #    then update clientCertData here and re-encrypt clientKeyData into
 #    secrets/kubeconfig/it2go-main.json with sops.
-#  - tmobile-prod/test keep insecure-skip-tls-verify because the Rancher
-#    ingress presents the ephemeral nginx "Kubernetes Ingress Controller Fake
-#    Certificate" — there is no stable CA to pin until the ingress gets a real
-#    certificate. Fixing that is a cluster-side change.
+#  - `tmobile-auth setup` enrolls the ingress certificates on each machine.
+#    Never send a Bitwarden password through an unverified Rancher connection.
 let
   dagLib =
     if config ? lib && config.lib ? dag then
@@ -23,6 +21,7 @@ let
   kubeConfigDir = builtins.dirOf kubeConfigPath;
   ageKeyFile = "${config.home.homeDirectory}/.config/sops/age/keys.txt";
   sopsBin = lib.getExe pkgs.sops;
+  tmobileAuth = pkgs.callPackage ./package.nix { };
   jqBin = lib.getExe pkgs.jq;
   mktempBin = "${pkgs.coreutils}/bin/mktemp";
   installBin = "${pkgs.coreutils}/bin/install";
@@ -42,6 +41,8 @@ in
 lib.mkIf ((pkgs.stdenv.hostPlatform.isLinux || pkgs.stdenv.hostPlatform.isDarwin) && config.home.username == "tom") {
   # Missing secrets or age key must not abort the whole home-manager
   # activation (fresh machine, key not provisioned yet) — warn and skip.
+  home.packages = [ tmobileAuth pkgs.bitwarden-cli ];
+
   home.activation.kubeconfig = dagLib.entryAfter ["writeBoundary"] ''
     set -eu
     set -o pipefail
@@ -68,24 +69,16 @@ lib.mkIf ((pkgs.stdenv.hostPlatform.isLinux || pkgs.stdenv.hostPlatform.isDarwin
       echo "kubeconfig: sops age key ${escape ageKeyFile} not found; skipping" >&2
       kubeconfig_skip=1
     else
-      for secret_file in "$secrets_dir/it2go-main.json" "$secrets_dir/tmobile-prod.json" "$secrets_dir/tmobile-test.json"; do
-        if [ ! -f "$secret_file" ]; then
-          echo "kubeconfig: secret file not found: $secret_file; skipping" >&2
-          kubeconfig_skip=1
-        fi
-      done
+      if [ ! -f "$secrets_dir/it2go-main.json" ]; then
+        echo "kubeconfig: missing it2go-main.json; skipping" >&2
+        kubeconfig_skip=1
+      fi
     fi
 
     if [ -z "$kubeconfig_skip" ]; then
       if ! it2go_main_key=$(
         SOPS_AGE_KEY_FILE=${escape ageKeyFile} ${escape sopsBin} --decrypt "$secrets_dir/it2go-main.json" \
           | ${escape jqBin} -r '.clientKeyData'
-      ) || ! tmobile_prod_token=$(
-        SOPS_AGE_KEY_FILE=${escape ageKeyFile} ${escape sopsBin} --decrypt "$secrets_dir/tmobile-prod.json" \
-          | ${escape jqBin} -r '.token'
-      ) || ! tmobile_test_token=$(
-        SOPS_AGE_KEY_FILE=${escape ageKeyFile} ${escape sopsBin} --decrypt "$secrets_dir/tmobile-test.json" \
-          | ${escape jqBin} -r '.token'
       ); then
         echo "kubeconfig: failed to decrypt secrets; skipping" >&2
         kubeconfig_skip=1
@@ -93,12 +86,10 @@ lib.mkIf ((pkgs.stdenv.hostPlatform.isLinux || pkgs.stdenv.hostPlatform.isDarwin
     fi
 
     if [ -z "$kubeconfig_skip" ]; then
-      for v in "$it2go_main_key" "$tmobile_prod_token" "$tmobile_test_token"; do
-        if [ -z "$v" ] || [ "$v" = "null" ]; then
-          echo "kubeconfig: a secret decrypted to an empty value; skipping" >&2
-          kubeconfig_skip=1
-        fi
-      done
+      if [ -z "$it2go_main_key" ] || [ "$it2go_main_key" = "null" ]; then
+        echo "kubeconfig: a secret decrypted to an empty value; skipping" >&2
+        kubeconfig_skip=1
+      fi
     fi
 
     if [ -z "$kubeconfig_skip" ]; then
@@ -113,27 +104,11 @@ clusters:
     certificate-authority-data: ${caData}
     server: https://157.180.115.27:6443
   name: it2go-main
-- cluster:
-    insecure-skip-tls-verify: true
-    server: https://rancher.acho.loc/k8s/clusters/local
-  name: tmobile-prod
-- cluster:
-    insecure-skip-tls-verify: true
-    server: https://test-rancher.acho.loc/k8s/clusters/local
-  name: tmobile-test
 contexts:
 - context:
     cluster: it2go-main
     user: it2go-main
   name: it2go-main
-- context:
-    cluster: tmobile-prod
-    user: tmobile-prod
-  name: tmobile-prod
-- context:
-    cluster: tmobile-test
-    user: tmobile-test
-  name: tmobile-test
 current-context: it2go-main
 kind: Config
 preferences: {}
@@ -142,13 +117,8 @@ users:
   user:
     client-certificate-data: ${clientCertData}
     client-key-data: $it2go_main_key
-- name: tmobile-prod
-  user:
-    token: $tmobile_prod_token
-- name: tmobile-test
-  user:
-    token: $tmobile_test_token
 EOF
+      ${tmobileAuth}/bin/tmobile-auth configure "$tmpConfig"
       ${escape installBin} -m600 "$tmpConfig" ${escape kubeConfigPath}
     fi
   '';
