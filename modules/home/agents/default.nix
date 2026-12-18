@@ -69,6 +69,8 @@ let
     ''}
     exec ${lib.getExe ompPackage} "$@"
   '';
+  astra = "openai-codex/gpt-6.3-astra";
+  opus = "anthropic/claude-opus-5-5";
   # Save resets for the last half hour unless a quota block would cost at least an hour.
   savedResetPolicy = {
     autoRedeem5h = "yes";
@@ -215,9 +217,10 @@ in
     # OMP's own /settings edits persist until the next rebuild overwrites
     # them, so change settings here rather than in the TUI.
     programs.omp.settings = {
-      providers.webSearchOrder = [ ];
       codexResets = savedResetPolicy;
-      claudeResets = savedResetPolicy // { autoRedeemFable = "yes"; };
+      claudeResets = savedResetPolicy // {
+        autoRedeemFable = "yes";
+      };
       # Off: OMP runs inside Herdr panes, and since OMP 18.1.12 this toast is
       # routed through `herdr notification show`, which duplicates Herdr's own
       # agent-state "omp finished" toast (the one the Quickshell bar reconciles
@@ -243,25 +246,20 @@ in
       github.enabled = true;
 
       modelRoles = {
-        default = "openai-codex/gpt-6.3-astra:xhigh";
-        slow = "anthropic/claude-opus-5-5:xhigh";
-        plan = "anthropic/claude-opus-5-5:xhigh";
-        # Vibe-mode worker tiers: `fast` spawns run @smol, `good` spawns run @task.
-        smol = "openai-codex/gpt-6.2-sol:high";
-        task = "anthropic/claude-opus-5-5:xhigh";
-        # Second model reviewing every primary turn; it can inject a note or
-        # interrupt with a blocker.
-        advisor = "anthropic/claude-fable-5-2:xhigh";
-        # Routine helpers use Sol.
-        commit = "openai-codex/gpt-6.2-sol:high";
-        tiny = "openai-codex/gpt-6.2-sol:high";
-        memory = "openai-codex/gpt-6.2-sol:high";
-        vision = "openai-codex/gpt-6.2-sol:xhigh";
-        # Model-kind roles take no thinking suffix. `judge` answers OMP's small
-        # typed decisions and the eval `judge()` helper; OMP's judgment backend
-        # asks for no reasoning whatever the selector says. `image` is the
-        # model `generate_image` runs on, through the same Codex login.
-        judge = "openai-codex/gpt-6.2-astra";
+        default = "${astra}:xhigh";
+        slow = "${astra}:xhigh";
+        plan = "${astra}:xhigh";
+        task = "${astra}:xhigh";
+        advisor = "${astra}:xhigh";
+        vision = "${astra}:xhigh";
+        # Keep routine helpers and fast workers one effort level below @task.
+        smol = "${astra}:high";
+        commit = "${astra}:high";
+        tiny = "${astra}:high";
+        memory = "${astra}:high";
+        judge = astra;
+        # The automatic hosted-search selector substitutes Luna for Astra.
+        web = astra;
         image = "openai-codex/gpt-image-2";
       };
       # Provider quota is finite and unpredictable per plan. Model-keyed fallback
@@ -274,14 +272,12 @@ in
         usageReservePct = 10;
         usageReservePolicy = "auto";
         fallbackChains = {
+          "${astra}" = [ "${opus}:xhigh" ];
+          "${opus}" = [ "${astra}:xhigh" ];
           "anthropic/claude-fable-5-2" = [
-            "anthropic/claude-opus-5-5:xhigh"
-            "openai-codex/gpt-6.2-astra:xhigh"
+            "${opus}:xhigh"
+            "${astra}:xhigh"
           ];
-          "openai-codex/gpt-6.3-astra" = [ "anthropic/claude-opus-5-5:xhigh" ];
-          "openai-codex/gpt-6.2-astra" = [ "anthropic/claude-opus-5-5:xhigh" ];
-          "anthropic/claude-opus-5-5" = [ "openai-codex/gpt-6.2-sol:high" ];
-          "openai-codex/gpt-6.2-sol" = [ "anthropic/claude-opus-5-5:xhigh" ];
         };
       };
       advisor.enabled = true;
