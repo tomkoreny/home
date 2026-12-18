@@ -110,7 +110,7 @@ let
       "#c5c1e2"
     ];
   };
-  version = "2026.12.02.0";
+  version = "2026.12.18.0";
   meta = {
     description = "Native Matrix desktop client";
     homepage = "https://komai.chat";
@@ -127,7 +127,7 @@ let
 
   darwinSrc = pkgs.fetchurl {
     url = "https://github.com/etkecc/komai/releases/download/v${version}/komai-${version}-macos-arm64.dmg";
-    hash = "sha256-aGbYk/ecTblVFzkWemkm8IYsVOcXpDrZCgYktva1b3Q=";
+    hash = "sha256-z7fh/ByW6vdqL6Trwy2e4j+v+wMIiC/F88lEQ2couMk=";
   };
   darwinKomai = pkgs.stdenvNoCC.mkDerivation {
     pname = "komai";
