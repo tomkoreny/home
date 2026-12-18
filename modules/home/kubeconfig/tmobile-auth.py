@@ -20,6 +20,8 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 BW = "@bw@"
+VAULT_ORIGIN = "https://vault.home.tomkoreny.com"
+VAULT_PROFILE = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "tmobile-auth/bitwarden"
 KUBECTL = "@kubectl@"
 KUBE = Path.home() / ".kube"
 PINS = KUBE / "tmobile-certs"
@@ -137,14 +139,33 @@ class Rancher(http.client.HTTPSConnection):
         return {'token': token, 'expires': until}
 
 
+def bitwarden_env():
+    # An inherited session belongs to its original CLI profile. Never switch that
+    # profile's server or forward its session key to a different account.
+    env = os.environ.copy()
+    if not env.pop('BW_SESSION', None):
+        env['BITWARDENCLI_APPDATA_DIR'] = str(VAULT_PROFILE)
+        if not VAULT_PROFILE.exists():
+            VAULT_PROFILE.mkdir(mode=0o700, parents=True)
+            subprocess.run([BW, 'config', 'server', VAULT_ORIGIN, '--nointeraction'],
+                           env=env, stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=15)
+    server = subprocess.run([BW, 'config', 'server', '--nointeraction'], env=env,
+                            stdin=subprocess.DEVNULL, capture_output=True, timeout=15, text=True)
+    if server.returncode or server.stdout.strip().rstrip('/') != VAULT_ORIGIN:
+        raise AuthError('Wrong Bitwarden server. Refusing login and lookup. Check the CLI profile or unset BW_SESSION.')
+    return env
+
+
 def vault_session():
+    env = bitwarden_env()
     if os.environ.get('BW_SESSION'):
         return os.environ['BW_SESSION']
     # Only the user's own terminal may handle the vault login and MFA prompts.
-    logged_in = subprocess.run([BW, 'login', '--check', '--nointeraction'],
+    logged_in = subprocess.run([BW, 'login', '--check', '--nointeraction'], env=env,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
     command = 'unlock' if logged_in else 'login'
-    session = subprocess.run([BW, command, '--raw'], stdout=subprocess.PIPE, text=True)
+    print('Bitwarden CLI: verified the self-hosted Vaultwarden server.', file=sys.stderr)
+    session = subprocess.run([BW, command, '--raw'], env=env, stdout=subprocess.PIPE, text=True)
     key = session.stdout.strip()
     if session.returncode or not key or any(c.isspace() for c in key):
         raise AuthError('Bitwarden was not unlocked. Check the CLI server and login locally.')
@@ -156,7 +177,7 @@ def account_for(tier, session):
         raise AuthError('No unlocked Bitwarden CLI session. Run tmobile-auth login locally.')
     host = HOSTS[tier]
     result = subprocess.run([BW, 'list', 'items', '--url', f'https://{host}', '--nointeraction'],
-                            env={**os.environ, 'BW_SESSION': session}, stdin=subprocess.DEVNULL,
+                            env={**bitwarden_env(), 'BW_SESSION': session}, stdin=subprocess.DEVNULL,
                             capture_output=True, timeout=30)
     if result.returncode:
         raise AuthError('Bitwarden CLI locked or unavailable. Run tmobile-auth login locally.')
@@ -238,6 +259,7 @@ def main():
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('setup', help='Verify TLS fingerprints, log in and install both contexts')
     commands.add_parser('login', help='Unlock Bitwarden locally and refresh both Rancher sessions')
+    commands.add_parser('vault', help='Configure and verify the self-hosted CLI profile without signing in')
     commands.add_parser('check', help='Check namespace access without prompting or logging in')
     commands.add_parser('configure', help='Install the exec contexts in a kubeconfig').add_argument('path', type=Path)
     commands.add_parser('exec', help='Credential transport for kubectl').add_argument('tier', choices=HOSTS)
@@ -246,6 +268,9 @@ def main():
         configure(args.path)
     elif args.command == 'exec':
         exec_credential(args.tier)
+    elif args.command == 'vault':
+        bitwarden_env()
+        print('Bitwarden CLI: verified the self-hosted Vaultwarden server.')
     elif args.command == 'check':
         for tier in HOSTS:
             client = Rancher(tier)
