@@ -17,7 +17,9 @@ import sys
 import tempfile
 import time
 from datetime import datetime, timezone
+from getpass import getpass
 from urllib.parse import urlsplit
+from uuid import UUID
 
 BW = "@bw@"
 VAULT_ORIGIN = "https://vault.home.tomkoreny.com"
@@ -195,32 +197,77 @@ def vault_session():
     key = session.stdout.strip()
     if session.returncode or not key or any(c.isspace() for c in key):
         raise AuthError('Bitwarden was not unlocked. Check the CLI server and login locally.')
+    if logged_in:
+        sync = subprocess.run([BW, 'sync', '--nointeraction'], env={**env, 'BW_SESSION': key},
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+        if sync.returncode:
+            raise AuthError('Vaultwarden sync failed. Not using stale logins.')
     return key
 
 
-def account_for(tier, session):
+def matches_rancher(entry, host):
+    if entry.get('match') == 5:  # Bitwarden: Never match
+        return False
+    raw = (entry.get('uri') or '').strip()
+    try:
+        uri = urlsplit(raw if '://' in raw else 'https://' + raw)
+    except ValueError:
+        return False
+    return uri.scheme == 'https' and uri.netloc.lower() in (host, host + ':443')
+
+
+def account_for(tier, session, interactive=False):
     if not session:
         raise AuthError('No unlocked Bitwarden CLI session. Run tmobile-auth login locally.')
     host = HOSTS[tier]
-    result = subprocess.run([BW, 'list', 'items', '--url', f'https://{host}', '--nointeraction'],
-                            env={**bitwarden_env(), 'BW_SESSION': session}, stdin=subprocess.DEVNULL,
-                            capture_output=True, timeout=30)
-    if result.returncode:
-        raise AuthError('Bitwarden CLI locked or unavailable. Run tmobile-auth login locally.')
-    # Bitwarden may match the whole parent domain. Never substitute the other cluster's login.
-    matches = []
-    for item in json.loads(result.stdout):
-        login = item.get('login') or {}
-        if item.get('deletedDate') or item.get('reprompt') or not login.get('username') or not login.get('password'):
-            continue
-        for entry in login.get('uris') or []:
-            uri = urlsplit(entry.get('uri') or '')
-            if uri.scheme == 'https' and uri.netloc.lower() in (host, host + ':443'):
-                matches.append(login)
-                break
-    if len(matches) != 1:
-        raise AuthError(f'{tier}: expected exactly one accessible Bitwarden login for https://{host}.')
-    return matches[0]
+    env = {**bitwarden_env(), 'BW_SESSION': session}
+    # URL matching can include sibling hosts or omit entries saved for a specific path.
+    for flag, query in [('--url', f'https://{host}'), ('--search', host)]:
+        result = subprocess.run([BW, 'list', 'items', flag, query, '--nointeraction'], env=env,
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+        if result.returncode:
+            raise AuthError('Bitwarden CLI locked or unavailable. Run tmobile-auth login locally.')
+        matches = []
+        blocked = 0
+        for item in json.loads(result.stdout):
+            login = item.get('login') or {}
+            if item.get('deletedDate') or item.get('archivedDate') or not any(
+                    matches_rancher(entry, host) for entry in login.get('uris') or []):
+                continue
+            if item.get('reprompt') or not login.get('username') or not login.get('password'):
+                blocked += 1
+            else:
+                matches.append(item)
+        if matches or blocked:
+            break
+    if not matches:
+        if blocked:
+            raise AuthError(f'{tier}: {blocked} protected or incomplete login(s) for https://{host}. '
+                            'An accessible username and password are required.')
+        raise AuthError(f'{tier}: no matching login. Add https://{host} as a URI on the correct '
+                        f'Vaultwarden login, then run tmobile-auth setup {tier}.')
+
+    saved = KUBE / f'tmobile-{tier}.item'
+    if saved.is_file():
+        selected = saved.read_text().strip()
+        for item in matches:
+            if item['id'] == selected:
+                return item['login'], None
+        raise AuthError(f'{tier}: saved login no longer matches. Check its URI or remove {saved.name} '
+                        'from ~/.kube to select again.')
+    first = matches[0]['login']
+    if all(item['login']['username'] == first['username'] and item['login']['password'] == first['password']
+           for item in matches[1:]):
+        return first, None
+    message = f'{tier}: multiple logins ({len(matches)}) for https://{host}.'
+    if not interactive:
+        raise AuthError(message + f' Run tmobile-auth login {tier} in your terminal to select one.')
+    print(message, file=sys.stderr)
+    choice = getpass('Exact vault item name, username or item ID (hidden; NOT your password): ')
+    chosen = [item for item in matches if choice and choice in (item['id'], item['name'], item['login']['username'])]
+    if len(chosen) != 1:
+        raise AuthError(f'{tier}: selection was not unique. No login attempted. Use the exact item ID.')
+    return chosen[0]['login'], str(UUID(chosen[0]['id']))
 
 
 def credential(tier, session=None, refresh=False):
@@ -233,7 +280,11 @@ def credential(tier, session=None, refresh=False):
             current = json.loads(path.read_bytes())
             if current['expires'] > time.time() + 60 and client.valid(current['token']):
                 return current
-        fresh = client.login(account_for(tier, session or os.environ.get('BW_SESSION')))
+        account, selection = account_for(tier, session or os.environ.get('BW_SESSION'),
+                                         interactive=session is not None and sys.stdin.isatty())
+        fresh = client.login(account)
+        if selection:
+            atomic_write(KUBE / f'tmobile-{tier}.item', selection.encode())
         atomic_write(path, json.dumps(fresh).encode())
         return fresh
 
@@ -253,7 +304,7 @@ def exec_credential(tier):
     }}, sys.stdout)
 
 
-def configure(path):
+def configure(path, tiers):
     # kubectl rewrites the copy; unrelated keys never pass through stdout or Python.
     if path.is_symlink() or not path.is_file():
         raise AuthError('Expected an existing regular kubeconfig.')
@@ -266,7 +317,7 @@ def configure(path):
                                   capture_output=True, check=True, text=True).stdout.splitlines()
 
         users = config('get-users')
-        for tier in HOSTS:
+        for tier in tiers:
             name = 'tmobile-' + tier
             if name in users:
                 config('delete-user', name)
@@ -283,22 +334,29 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
-    commands.add_parser('setup', help='Verify TLS fingerprints, log in and install both contexts')
-    commands.add_parser('login', help='Unlock Bitwarden locally and refresh both Rancher sessions')
     commands.add_parser('vault', help='Configure and verify the self-hosted CLI profile without signing in')
-    commands.add_parser('check', help='Check namespace access without prompting or logging in')
-    commands.add_parser('configure', help='Install the exec contexts in a kubeconfig').add_argument('path', type=Path)
+    for command, help_text in (
+        ('setup', 'Verify TLS fingerprints, log in and install each verified context'),
+        ('login', 'Unlock Bitwarden locally and refresh Rancher sessions'),
+        ('check', 'Check namespace access without prompting or logging in'),
+        ('configure', 'Install the exec contexts in a kubeconfig'),
+    ):
+        sub = commands.add_parser(command, help=help_text)
+        if command == 'configure':
+            sub.add_argument('path', type=Path)
+        sub.add_argument('tier', nargs='?', choices=HOSTS, help='Default: both environments')
     commands.add_parser('exec', help='Credential transport for kubectl').add_argument('tier', choices=HOSTS)
     args = parser.parse_args()
+    tiers = [args.tier] if getattr(args, 'tier', None) else HOSTS
     if args.command == 'configure':
-        configure(args.path)
+        configure(args.path, tiers)
     elif args.command == 'exec':
         exec_credential(args.tier)
     elif args.command == 'vault':
         bitwarden_env()
         print('Bitwarden CLI: verified the self-hosted Vaultwarden server.')
     elif args.command == 'check':
-        for tier in HOSTS:
+        for tier in tiers:
             client = Rancher(tier)
             path = CACHE / f'{tier}.json'
             if not path.is_file():
@@ -311,17 +369,17 @@ def main():
         if args.command == 'setup':
             if not sys.stdin.isatty():
                 raise AuthError('Run setup in your terminal to verify server identities.')
-            for tier in HOSTS:
+            for tier in tiers:
                 enroll(tier)
         if not sys.stdin.isatty() and not os.environ.get('BW_SESSION'):
             raise AuthError('Unlock the Bitwarden CLI locally first.')
         session = vault_session()
-        for tier in HOSTS:
-            credential(tier, session, refresh=True)
+        for tier in tiers:
+            credential(tier, session, refresh=args.command == 'login')
             print(f'{tier}: namespace verified')
-        if args.command == 'setup':
-            configure(KUBE / 'config')
-            print('Installed tmobile-test and tmobile-prod. Current context preserved.')
+            if args.command == 'setup':
+                configure(KUBE / 'config', [tier])
+                print(f'Installed tmobile-{tier}. Current context preserved.')
 
 
 if __name__ == '__main__':
