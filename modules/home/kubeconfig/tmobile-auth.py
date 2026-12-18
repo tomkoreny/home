@@ -139,6 +139,24 @@ class Rancher(http.client.HTTPSConnection):
         return {'token': token, 'expires': until}
 
 
+def verified_endpoints(profile):
+    # `bw config server` reports only the base URL. Account-specific endpoints
+    # take precedence over the global ones. Only jq's exit status leaves it.
+    routing_check = r"""
+        .global_account_activeAccountId as $id
+        | (if $id then .["user_\($id)_environment_environment"] else null end)
+          // .global_environment_environment
+        | .region == "Self-hosted" and .urls.base == $origin
+          and ((.urls.api // ($origin + "/api")) == ($origin + "/api"))
+          and ((.urls.identity // ($origin + "/identity")) == ($origin + "/identity"))
+          and all(.urls[]; . == null or . == $origin or startswith($origin + "/"))
+    """
+    result = subprocess.run(['@jq@', '-e', '--arg', 'origin', VAULT_ORIGIN, routing_check,
+                             str(profile / 'data.json')], stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+    return result.returncode == 0
+
+
 def bitwarden_env():
     # An inherited session belongs to its original CLI profile. Never switch that
     # profile's server or forward its session key to a different account.
@@ -149,6 +167,14 @@ def bitwarden_env():
             VAULT_PROFILE.mkdir(mode=0o700, parents=True)
             subprocess.run([BW, 'config', 'server', VAULT_ORIGIN, '--nointeraction'],
                            env=env, stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=15)
+    elif not env.get('BITWARDENCLI_APPDATA_DIR'):
+        if sys.platform == 'darwin':
+            root = Path.home() / 'Library/Application Support'
+        else:
+            root = Path(env.get('XDG_CONFIG_HOME') or Path.home() / '.config')
+        env['BITWARDENCLI_APPDATA_DIR'] = str(root / 'Bitwarden CLI')
+    if not verified_endpoints(Path(env['BITWARDENCLI_APPDATA_DIR'])):
+        raise AuthError('Wrong Bitwarden server or endpoint override. Refusing login and lookup.')
     server = subprocess.run([BW, 'config', 'server', '--nointeraction'], env=env,
                             stdin=subprocess.DEVNULL, capture_output=True, timeout=15, text=True)
     if server.returncode or server.stdout.strip().rstrip('/') != VAULT_ORIGIN:
