@@ -8,8 +8,8 @@
 # logs to ~/.local/state/herdr-hermes-gate/log.jsonl. A command that starts
 # with `herdr-core` or `hc` goes to herdr-core instead, the server the Herdr
 # app's terminals run in (modules/home/herdr-app), under a second allowlist:
-# Hermes may start an OMP session there, talk to it and follow it. gate.py's
-# docstring has both lists. The car's gate (car_gate.py) speaks only
+# Hermes may prompt existing local OMP threads and manage sessions it starts.
+# See gate.py for both lists. The car's gate (car_gate.py) speaks only
 # herdr-core, and allows five requests: list the agents, read one's screen,
 # send one a line, mark one seen, and start OMP in an existing space of the
 # Herdr app, on the machine and in the folder of that space's agents; no

@@ -20,9 +20,9 @@ another session or machine.
 
 herdr-core
 
-Hermes may start a new OMP session, talk to it and follow it, and look at the
-agents of this machine. CORE_ALLOWED has the verbs and their flags. Every
-other verb and flag is denied (`exec`, `file`, `attach`, `label`,
+Hermes may prompt existing local OMP sessions, start and manage its own,
+and look at the agents of this machine. CORE_ALLOWED has the verbs and their
+flags. Every other verb and flag is denied (`exec`, `file`, `attach`, `label`,
 `server start|stop|restart`, `--on`, `--parent`, ...).
 
 - `server status` says whether the core runs.
@@ -43,9 +43,11 @@ other verb and flag is denied (`exec`, `file`, `attach`, `label`,
   show the terminal. The space must have a live terminal already: the app
   leaves Tom's focus where it is for such a tab (observed, app 0.1.16), and an
   ID it does not know would make a new space.
-- `send`, `keys`, `kill`, `rm`: only a terminal of this machine that carries
-  `started-by=hermes`, which Hermes cannot set any other way. `send` and
-  `keys` also need OMP to be the program in front, as `get` reports it (`ls`
+- `send` can also continue Tom's local OMP threads when idle or done. Only
+  ordinary one-line prompts: no forced input, terminal controls or OMP commands.
+- `keys`, `kill`, `rm` and forced or mid-turn input still require the local
+  `started-by=hermes` label, which Hermes cannot set any other way. `send`
+  and `keys` need OMP to be the program in front, as `get` reports it (`ls`
   names what a terminal was started as). Text typed at a shell is a command,
   and a shell is what a kept terminal comes back as after a reboot, and what
   OMP may have put in front of itself.
@@ -121,9 +123,9 @@ CORE_ALLOWED = {
     "kill": ("kill [--json] TERMINAL", {"--json": False}, 1, 1),
     "rm": ("rm [--json] TERMINAL", {"--json": False}, 1, 1),
 }
-# Verbs whose first word is a terminal. The last four reach only Hermes' own.
-CORE_OWN = ("send", "keys", "kill", "rm")
-CORE_TERMINAL = ("get", "read", "wait") + CORE_OWN
+# Only normal prompts can reach an existing local agent beyond read access.
+CORE_OWN = ("keys", "kill", "rm")
+CORE_TERMINAL = ("get", "read", "wait", "send") + CORE_OWN
 OWN_KEY, OWN_VALUE = "started-by", "hermes"
 OWN_LABEL = "--label=%s=%s" % (OWN_KEY, OWN_VALUE)
 # An address (t7) or a name on this machine; `mac/t7` is another machine's.
@@ -247,27 +249,46 @@ def core_seen(env, *flags):
     return [t for t in core_local(env, *flags) if t.get("status") or t["address"] in own]
 
 
-def core_find(verb, target, env, argv):
+def check_prompt(terminal, flags, text, argv):
+    """Extra checks for a prompt to a thread Hermes did not start."""
+    status = terminal.get("status") or {}
+    if status.get("state") not in ("idle", "done") or status.get("app") not in (None, "omp"):
+        deny("an idle or done OMP thread is required", argv)
+    if any(key == "--force" or (key == "--if" and value != "idle") for key, value in flags):
+        deny("forced or mid-turn input requires a terminal Hermes started", argv)
+    # OMP treats leading / and ! specially. Keep pasted prompts, not keys.
+    if not text.strip() or text.lstrip().startswith(("/", "!")) or re.search(r"[\x00-\x1f\x7f-\x9f]", text):
+        deny("expected a plain OMP prompt", argv)
+
+
+def core_find(verb, flags, words, env, argv):
     """The address of the one terminal `target` names among those the verb may reach; denied when there is none."""
-    own = verb in CORE_OWN
-    reach = core_local(env, "--all", OWN_LABEL) if own else core_seen(env, "--all")
+    target = words[0]
+    own_only = verb in CORE_OWN
+    reach = core_local(env, "--all", OWN_LABEL) if own_only else core_seen(env, "--all")
     named = [t for t in reach if target in (t["address"], t.get("name"))]
     live = [t for t in named if t["state"] == "live"]
     finished = [t for t in named if t["state"] != "live"]
     if verb == "rm":
         # A finished one. A live one goes on to herdr-core, which says to kill it first.
         found, what = finished or live, "a terminal Hermes started"
-    elif own:
+    elif own_only:
         found, what = live, "a live terminal Hermes started"
+    elif verb == "send":
+        found, what = live, "an agent or a terminal Hermes started"
     else:
         found, what = live or finished, "an agent or a terminal Hermes started"
     if len(found) != 1:
         deny("not %s: %s" % (what, target), argv)
     address = found[0]["address"]
-    if own:
+    if own_only or verb == "send":
         terminal = core_ask(env, "get", "--json", "--", address)
         if (terminal.get("labels") or {}).get(OWN_KEY) != OWN_VALUE:
-            deny("not a terminal Hermes started: %s" % target, argv)
+            if own_only:
+                deny("not a terminal Hermes started: %s" % target, argv)
+            check_prompt(terminal, flags, words[1], argv)
+        if verb in ("send", "keys") and (terminal.get("state") != "live" or terminal.get("address") != address):
+            deny("terminal is no longer live at %s" % address, argv)
         front = (terminal.get("foreground") or {}).get("name")
         if verb in ("send", "keys") and front != "omp":
             deny("omp is not the program in front of %s: %s" % (target, front or "none known yet"), argv)
@@ -306,7 +327,7 @@ def core(argv):
     if space and not core_local(env, "--label=" + space):
         deny("no live terminal of this machine is in that space: %s" % space, argv)
     if verb in CORE_TERMINAL:
-        words[0] = core_find(verb, words[0], env, argv)
+        words[0] = core_find(verb, flags, words, env, argv)
 
     log_call(argv)
     if verb == "ls":

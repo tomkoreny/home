@@ -55,6 +55,8 @@ OLD_ALLOWED = {
 OMP_STAND_IN = r"""#!/bin/sh
 printf '\033]7501;state=idle\033\\'
 [ "$1" = --blocked ] && printf '\033]7501;state=blocked\033\\'
+[ "$1" = --done ] && printf '\033]7501;state=done\033\\'
+[ "$1" = --working ] && printf '\033]7501;state=working\033\\'
 echo "omp in $(pwd): $*"
 [ "$1" = --shell-in-front ] && sh -i
 while IFS= read -r line; do echo "got: $line"; done
@@ -69,6 +71,9 @@ def setUpModule():
     (ROOT / "run").mkdir(mode=0o700)
     (ROOT / "no-core").mkdir(mode=0o700)
     (ROOT / "bin").mkdir()
+    # The core uses a login shell. Some distros reset PATH in /etc/profile;
+    # keep the private stand-ins first there too, never the user's real OMP.
+    (ROOT / ".profile").write_text('export PATH="$HOME/bin:$PATH"\n')
     (ROOT / "out").symlink_to("/etc")
     CORE_CALLED = ROOT / "core-called"
 
@@ -422,14 +427,19 @@ class HerdrCore(GateTestCase):
         self.assertEqual(info["argv"], [str(OMP)])
         self.assertIsNone(info["template"])
 
-    def test_a_terminal_hermes_did_not_start_is_read_only(self):
+    def test_toms_omp_accepts_prompts_but_not_forced_input_or_management(self):
         address = self.agent("toms")
         self.assertEqual(json.loads(self.ok("herdr-core get toms"))["address"], address)
         self.assertIn(f"omp in {WORK}", self.ok(f"herdr-core read {address}"))
         self.assertEqual(json.loads(self.ok("herdr-core wait --timeout 1 toms"))["terminal"], address)
+        self.ok("herdr-core send -- toms 'first prompt'")
+        self.ok(f"hc send --if idle -- {address} '--force'")  # text, not a flag
+        wait_for(lambda: "got: --force" in screen(address), "the second prompt")
+        self.assertIn("got: first prompt", screen(address))
+        self.assertNotIn("started-by", hc("get", address)["labels"])
         for command in (
-            "herdr-core send toms hello",
-            f"herdr-core send {address} hello",
+            "herdr-core send --force toms hello",
+            f"hc send --if working -- {address} hello",
             "herdr-core keys toms a enter",
             "herdr-core kill toms",
             f"herdr-core rm {address}",
@@ -437,7 +447,34 @@ class HerdrCore(GateTestCase):
             with self.subTest(command=command):
                 self.assertIn("Hermes started", self.assertDenied(command))
         self.assertEqual(hc("get", address)["state"], "live")
-        self.assertNotIn("got:", screen("toms"))
+        self.assertNotIn("got: hello", screen("toms"))
+        for text in ("  ", " /clear", "!echo hi", "a\x1b[201~", "a\rb", "a\nb", "a\x03"):
+            with self.subTest(text=text):
+                self.assertIn("plain OMP prompt", self.assertDenied(f"hc send -- {address} {shlex.quote(text)}"))
+
+    def test_a_completed_turn_can_be_continued_in_place(self):
+        address = self.start("thread", "omp", "--done", labels=("herdr.space=sp1",))
+        wait_for(lambda: in_front(address) == "omp" and reported(address) == "done", "the completed turn")
+        self.ok(f"herdr-core send -- {address} 'Pokračuj ve vlákně'")
+        wait_for(lambda: "got: Pokračuj ve vlákně" in screen(address), "the follow-up")
+        hc("kill", address)
+        self.assertDenied(f"herdr-core send {address} again")
+
+    def test_no_prompt_to_an_occupied_thread_or_a_different_program(self):
+        for name, args, front, state in (
+            ("thinking", ["omp", "--working"], "omp", "working"),
+            ("dialog", ["omp", "--blocked"], "omp", "blocked"),
+            ("behind", ["omp", "--shell-in-front"], "sh", "idle"),
+            ("other", ["not-omp"], "not-omp", "idle"),
+        ):
+            with self.subTest(name=name):
+                if name == "other":
+                    shutil.copy(OMP, ROOT / "bin" / "not-omp")
+                address = self.start(name, *args, labels=())
+                wait_for(lambda: in_front(address) == front and reported(address) == state, name)
+                self.assertDenied(f"herdr-core send {address} hello")
+                self.assertDenied(f"herdr-core send --force -- {name} hello")
+                self.assertNotIn("hello", screen(address))
 
     def test_a_plain_shell_is_neither_listed_nor_read(self):
         agent = self.agent("toms")
@@ -454,6 +491,7 @@ class HerdrCore(GateTestCase):
             "herdr-core read shell",
             f"herdr-core read --lines 50 {shell}",
             "herdr-core wait --timeout 1 shell",
+            f"herdr-core send {shell} hello",
         ):
             with self.subTest(command=command):
                 reason = self.assertDenied(command)
