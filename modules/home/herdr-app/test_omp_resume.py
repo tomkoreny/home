@@ -36,6 +36,10 @@ def setUpModule():
     ROOT = Path(tempfile.mkdtemp(prefix="omp-resume-test-", dir="/tmp" if sys.platform == "darwin" else None))
     (ROOT / "run").mkdir(mode=0o700)
     (ROOT / "bin").mkdir()
+    # A recovered NixOS login shell can rebuild PATH despite the guards
+    # below. Its first user profile must also resolve to the test programs.
+    (ROOT / ".nix-profile").mkdir()
+    (ROOT / ".nix-profile/bin").symlink_to(ROOT / "bin", target_is_directory=True)
     stand_in = ROOT / "bin" / "omp"
     stand_in.write_text('#!/bin/sh\nprintf \'%s\\n\' "$@" > "$HOME/omp-called"\n')
     stand_in.chmod(0o755)
@@ -122,6 +126,67 @@ class RecoveryTests(unittest.TestCase):
         subprocess.run([HC, "server", "stop"], check=True, capture_output=True, timeout=60)
         wait_for(lambda: hc("get", address).get("pid") not in (None, before["pid"]), "the terminal to come back")
         return address, records, session
+
+    @unittest.skipUnless(sys.platform == "linux", "only NixOS parks idle sessions")
+    def test_park_only_idle_app_shell_and_resume_its_exact_session(self):
+        # The real core owns the terminal, the foreground process and the status.
+        # Let the test OMP report idle, save its pty link, and exit on SIGTERM.
+        omp = ROOT / "bin/omp"
+        original = omp.read_text()
+        self.addCleanup(omp.write_text, original)
+        omp.write_text(
+            "#!/bin/sh\n"
+            "trap 'exit 0' TERM\n"
+            "printf '%s\\n' \"$PWD\" \"$1\" > \"$HOME/.omp/agent/terminal-sessions/pts-${2}\"\n"
+            "printf '\\033]7501;state=idle:app=omp\\033\\\\'\n"
+            "while read -r line; do :; done\n"
+        )
+        resume.CRUMBS.mkdir(parents=True, exist_ok=True)
+        session = ROOT / ".omp/agent/sessions/test session.jsonl"
+        session.parent.mkdir(exist_ok=True)
+        session.write_text("{}\n")
+        prompt = ROOT / "bin/omp-resume-prompt"
+        prompt.write_text('#!/bin/sh\nprintf "parked: %s\\n" "$1"\nread -r line\nexec omp --resume "$1"\n')
+        prompt.chmod(0o755)
+        os.environ["HERDR_APP_HOME"] = str(ROOT)
+        address = hc("run", "--bg", "--keep", "--label", "herdr.tab=tbtest", "--label", "herdr.space=sptest",
+                     "--cwd", str(ROOT))["address"]
+        self.addCleanup(subprocess.run, [HC, "kill", address], capture_output=True, timeout=60)
+        root = wait_for(lambda: hc("get", address).get("pid"), "the shell")
+        pty = resume.pty_of(root)
+        hc("send", address, f"omp '{session}' {pty.removeprefix('pts-')}")
+        def ready():
+            info = hc("get", address)
+            return ((info.get("status") or {}).get("state") == "idle"
+                    and (info.get("foreground") or {}).get("name") == "omp" and info)
+
+        info = wait_for(ready, "both the idle report and the foreground process")
+        now = time.time()
+        for state in ("working", "blocked", "error"):
+            busy = {**info, "status": {"state": state, "app": "omp"}}
+            self.assertIsNone(resume.idle_session(busy, now + 1))
+        self.assertEqual(resume.park_idle(now - 86400), 0)
+        self.assertEqual(resume.park_idle(now + 1, dry_run=True), 1)
+        self.assertEqual(hc("get", address)["foreground"]["name"], "omp")
+        self.assertEqual(resume.park_idle(now + 1), 1)
+        self.assertIn(f"parked: {session}", hc("read", address)["text"])
+        self.assertEqual(resume.park_idle(now + 1), 0)
+        omp.write_text(original)
+        hc("keys", address, "enter")
+        wait_for(self.called.exists, "Enter to resume OMP")
+        self.assertEqual(self.called.read_text().splitlines(), ["--resume", str(session)])
+
+    def test_unchanged_pty_link_requires_the_same_explicit_session(self):
+        resume.CRUMBS.mkdir(parents=True, exist_ok=True)
+        session = ROOT / "same.jsonl"
+        session.touch()
+        link = resume.CRUMBS / "old-pty"
+        link.write_text(f"{ROOT}\n{session}\n")
+        since = link.stat().st_mtime + 10
+        for argv in (["omp"], ["omp", "--resume", "other.jsonl"], ["omp", str(session)]):
+            self.assertEqual(resume.crumb_session(link.name, since, argv), (False, None))
+        for flag in ("--resume", "--restore"):
+            self.assertEqual(resume.crumb_session(link.name, since, ["omp", flag, str(session)]), (True, str(session)))
 
     def test_recreated_shell_gets_its_session_back(self):
         address, records, session = self.recovered_terminal()

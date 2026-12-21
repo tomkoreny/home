@@ -7,6 +7,7 @@
 }:
 let
   herdrPackage = inputs.herdr.packages.${pkgs.stdenv.hostPlatform.system}.default;
+  useCore = config.tomkoreny.herdr-app.enable;
   continuumPlugin = pkgs.tmuxPlugins.continuum;
   mux = pkgs.writeShellApplication {
     name = "mux";
@@ -131,6 +132,18 @@ let
         exit 1
       fi
 
+      # Tell herdr-core to restore the prompt, not a bare shell, after a reboot.
+      # OSC 7577 belongs to this shell until Enter replaces it with OMP.
+      if [[ -n "''${OSC7577_TOKEN:-}" ]]; then
+        ${pkgs.python3}/bin/python3 - "$session" <<'PY'
+      import base64, hashlib, os, sys, time
+      argv = ",".join(base64.b64encode(arg.encode()).decode() for arg in ("omp-resume-prompt", sys.argv[1]))
+      body = f"pid={os.getppid()}:time={int(time.time())}:argv={argv}"
+      mac = hashlib.sha256((body + ":" + os.environ["OSC7577_TOKEN"]).encode()).hexdigest()
+      print(f"\033]7577;{body}:mac={mac}\033\\", end="")
+      PY
+      fi
+
       # One pass over the session file: the latest title and the timestamp of
       # the last user or assistant message.
       IFS=$'\t' read -r title last < <(jq -rRn '
@@ -205,23 +218,26 @@ in
       "''${XDG_CONFIG_HOME:-$HOME/.config}/herdr/config.toml"
   '';
 
-  # Idle OMP sessions pile up in Herdr tabs, and each one keeps a few hundred
-  # MB of RAM and swap for as long as its tab stays open. Once a day OMP
-  # triages every session that has been idle for 24 hours: finished ones
-  # close, and unfinished ones are parked behind `omp-resume-prompt` (above).
-  # Numeric default tab labels get names. The script's docstring has the
-  # details; actions are logged to ~/.omp/agent/tab-janitor/log.jsonl, and
-  # `systemctl --user start omp-tab-janitor` runs it on demand.
+  # The desktop app owns a different server from the Herdr TUI. Check its
+  # local terminals hourly and park after 24h without closing or renaming
+  # tabs. TUI accounts keep their daily triage and retry on late login.
   systemd.user = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     services.omp-tab-janitor = {
-      Unit.Description = "Close finished and park stale OMP sessions in Herdr";
+      Unit.Description =
+        if useCore then
+          "Park idle OMP sessions in the Herdr app"
+        else
+          "Close finished and park stale OMP sessions in Herdr";
       Service = {
         # Not oneshot: systemd only reruns a long-running service type on
         # RestartForceExitStatus.
         Type = "exec";
-        ExecStart = "${pkgs.python3}/bin/python3 ${./omp-tab-janitor.py}";
-        # The script shells out to herdr and omp; a user unit does not inherit
-        # the login shell PATH.
+        ExecStart =
+          if useCore then
+            "${pkgs.python3}/bin/python3 ${../herdr-app/omp-resume.py} hc --park-idle"
+          else
+            "${pkgs.python3}/bin/python3 ${./omp-tab-janitor.py}";
+        # A user unit does not inherit the login shell PATH.
         Environment = [ "PATH=${config.home.profileDirectory}/bin:/run/current-system/sw/bin" ];
         Nice = 10;
         RuntimeMaxSec = "2h";
@@ -234,9 +250,9 @@ in
       };
     };
     timers.omp-tab-janitor = {
-      Unit.Description = "Daily OMP session cleanup in Herdr";
+      Unit.Description = "OMP session cleanup in Herdr";
       Timer = {
-        OnCalendar = "*-*-* 04:30";
+        OnCalendar = if useCore then "hourly" else "*-*-* 04:30";
         Persistent = true;
       };
       Install.WantedBy = [ "timers.target" ];

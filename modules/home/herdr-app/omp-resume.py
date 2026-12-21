@@ -21,15 +21,22 @@ most one session is resumed per pass, so a restart does not start every OMP at
 once. The core is never started from here: nothing happens until the app or
 `hc` has started it.
 
-usage: omp-resume.py HC
+On NixOS the hourly janitor uses the same terminal identities in reverse:
+exit idle OMP into its original shell and leave an Enter-to-resume prompt.
+It never closes a terminal or asks a model to read the conversation.
+
+usage: omp-resume.py HC [--park-idle [--dry-run]]
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import pwd
+import select
 import shlex
+import signal
 import socket
 import subprocess
 import sys
@@ -41,7 +48,7 @@ RESUME_WINDOW = 600  # a recreated terminal still busy after this is the user's
 SETTLE = 30  # after typing a resume, let OMP start before judging the shell
 FORGET_AFTER = 30 * 86400  # records of terminals that never came back
 
-HC = sys.argv[1] if len(sys.argv) > 1 else "hc"
+HC = "hc"
 STATE_HOME = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
 STATE = STATE_HOME / "herdr-omp-resume/terminals.json"
 CRUMBS = Path.home() / ".omp/agent/terminal-sessions"
@@ -162,28 +169,146 @@ def is_shell(pid: int) -> bool:
     return comm(pid) in SHELLS
 
 
-def crumb_session(pty: str, since: float) -> tuple[bool, str | None]:
-    """(OMP wrote a crumb for this pty since `since`, its session file if that exists)."""
+def crumb_session(pty: str, since: float, argv: list[str] | None = None) -> tuple[bool, str | None]:
+    """A current session link for this pty, and its session file if that exists."""
     crumb = CRUMBS / pty
     try:
-        if crumb.stat().st_mtime < since:
+        stale = crumb.stat().st_mtime < since
+        if stale and not argv:
             return False, None
         lines = crumb.read_text(errors="replace").split("\n")
     except OSError:
         return False, None
     if len(lines) < 2 or not lines[1]:
         return False, None
+    # Resuming the same file on the same pty leaves an unchanged link's mtime
+    # alone. Only the live OMP's explicit session argument can confirm that link.
+    if stale and argv[1:] not in (["--resume", lines[1]], ["--restore", lines[1]]):
+        return False, None
     return True, lines[1] if os.path.isfile(lines[1]) else None
+
+
+def visible_terminals() -> set[str]:
+    """Protect the whole visible tab, including split panes. The window can be closed."""
+    home = Path(os.environ.get("HERDR_APP_HOME") or Path.home() / ".config/herdr-app")
+    if not (home / "herdr-app.sock").is_socket():
+        return set()
+    window = subprocess.run(["herdr-app", "ls"], capture_output=True, text=True, timeout=10, check=True)
+    return {
+        pane["terminal"]
+        for space in json.loads(window.stdout)["spaces"] if space["active"] and not space.get("machine")
+        for tab in space["tabs"] if tab["active"]
+        for pane in tab["terminals"]
+    }
+
+
+def idle_session(info: dict, cutoff: float) -> str | None:
+    """Only a kept app shell with a directly attached, idle OMP and a current session file."""
+    status = info.get("status") or {}
+    fg = info.get("foreground") or {}
+    root, pid = info.get("pid"), fg.get("pid")
+    if (info["state"] != "live" or not info["keep"] or info.get("parent") or not info["labels"].get("herdr.tab")
+            or status.get("app") != "omp" or status.get("state") not in ("idle", "done")
+            or not info.get("status_ms") or info["status_ms"] > cutoff * 1000
+            or not root or not pid or root == pid or fg.get("name") != "omp" or not is_shell(root)):
+        return None
+    proc = Path(f"/proc/{pid}")
+    # /proc stat after comm: state, ppid, pgrp, session, tty, foreground pgrp.
+    fields = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+    if int(fields[1]) != root or int(fields[5]) != pid or comm(pid) != "omp":
+        return None
+    if any(children.read_text().strip() for children in (proc / "task").glob("*/children")):
+        return None  # a tool or background job is still running
+    pty, since = pty_of(pid), started_at(pid)
+    if not pty or pty != pty_of(root) or since is None:
+        return None
+    _, session = crumb_session(pty, since - 5, fg.get("argv"))
+    if not session or not session.isprintable() or not Path(session).is_absolute():
+        return None
+    return session if os.stat(session).st_mtime <= cutoff else None
+
+
+def park_terminal(address: str, cutoff: float, dry_run: bool) -> bool:
+    info = hc("get", address)
+    session = idle_session(info, cutoff)
+    if not session or address in visible_terminals():
+        return False
+    root, pid = info["pid"], info["foreground"]["pid"]
+    shell = process_id(root)
+    if not shell:
+        return False
+    # SIGTERM runs OMP's draft-saving teardown. Ctrl+D can delete a character
+    # in an unsent draft. A pidfd targets only this process, never a reused PID.
+    fd = os.pidfd_open(pid)
+    try:
+        current = hc("get", address)
+        if (current["created_ms"] != info["created_ms"] or current.get("pid") != root
+                or (current.get("foreground") or {}).get("pid") != pid
+                or process_id(root) != shell or idle_session(current, cutoff) != session):
+            return False
+        if dry_run:
+            log(f"{address}: would park")
+            return True
+        signal.pidfd_send_signal(fd, signal.SIGTERM)
+        if not select.select([fd], [], [], 20)[0]:
+            raise RuntimeError("OMP did not exit; leaving the terminal alone")
+    finally:
+        os.close(fd)
+
+    # The app launches OMP from bash -ic, which execs an interactive shell
+    # when OMP exits. Never type into a replacement terminal or another job.
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        current = hc("get", address)
+        if current["created_ms"] != info["created_ms"] or current.get("pid") != root or process_id(root) != shell:
+            raise RuntimeError("terminal changed after OMP exited")
+        if (current.get("foreground") or {}).get("pid") == root and is_shell(root):
+            fields = Path(f"/proc/{root}/stat").read_text().rsplit(")", 1)[1].split()
+            if int(fields[5]) == root:
+                break
+        time.sleep(0.1)
+    else:
+        raise RuntimeError("original shell did not return")
+    hc("send", address, "omp-resume-prompt " + shlex.quote(session))
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        fg = hc("get", address).get("foreground") or {}
+        argv = fg.get("argv") or []
+        if len(argv) >= 2 and Path(argv[-2]).name == "omp-resume-prompt" and argv[-1] == session:
+            log(f"{address}: parked")
+            return True
+        time.sleep(0.2)
+    raise RuntimeError("resume prompt did not start")
+
+
+def park_idle(cutoff: float, dry_run: bool = False) -> int:
+    if not core_running():
+        return 0
+    count = 0
+    for terminal in hc("ls")["terminals"]:
+        address = terminal["address"]
+        if ("/" in address or terminal["state"] != "live" or terminal.get("agent") != "omp"
+                or terminal.get("status") not in ("idle", "done")):
+            continue
+        try:
+            count += park_terminal(address, cutoff, dry_run)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+            log(f"{address}: could not park: {error}")
+    return count
 
 
 def note_omp(address: str, records: dict, now: float) -> None:
     """Record, or refresh, the session of the OMP running in a terminal."""
     record = records.get(address)
+    argv = None
     if not record or process_id(record["shell_pid"]) != record["shell"]:
         # Unknown, or its shell was replaced since: nothing recorded applies to this OMP.
         records.pop(address, None)
         info = hc("get", address)
-        omp = (info.get("foreground") or {}).get("pid")
+        foreground = info.get("foreground") or {}
+        omp = foreground.get("pid")
+        if foreground.get("name") == "omp":
+            argv = foreground.get("argv")
         shell = process_id(info["pid"])
         pty = pty_of(info["pid"])
         since = started_at(omp) if omp else None
@@ -196,7 +321,7 @@ def note_omp(address: str, records: dict, now: float) -> None:
             "pty": pty,
             "omp_since": since - 5,
         }
-    written, session = crumb_session(record["pty"], record["omp_since"])
+    written, session = crumb_session(record["pty"], record["omp_since"], argv)
     if written and session != record.get("session"):
         if session:
             log(f"{address}: {session}")
@@ -295,4 +420,16 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("hc", help="path to herdr-core's hc")
+    parser.add_argument("--park-idle", action="store_true", help="park local sessions idle for 24 hours and exit")
+    parser.add_argument("--dry-run", action="store_true", help="list parking candidates without changing anything")
+    args = parser.parse_args()
+    HC = args.hc
+    if args.park_idle:
+        count = park_idle(time.time() - 86400, args.dry_run)
+        log(f"omp-tab-janitor: {count} {'eligible' if args.dry_run else 'parked'}")
+    elif args.dry_run:
+        parser.error("--dry-run requires --park-idle")
+    else:
+        main()
