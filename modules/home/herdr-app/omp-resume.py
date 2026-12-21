@@ -212,9 +212,13 @@ def visible_terminals() -> set[str]:
 
 def last_message(session: str) -> float | None:
     """Read backwards past OMP's restore bookkeeping, not through the whole conversation."""
-    with open(session, "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
+    with open(session, "rb") as handle:
+        if not os.fstat(handle.fileno()).st_size:
+            return None
+        data = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
+    with data:
         end = len(data)
-        while end:
+        while end > 0:
             start = data.rfind(b"\n", 0, end) + 1
             if start < end:
                 entry = json.loads(data[start:end])

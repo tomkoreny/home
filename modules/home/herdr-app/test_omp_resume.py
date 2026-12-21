@@ -198,6 +198,14 @@ class RecoveryTests(unittest.TestCase):
         wait_for(self.called.exists, "Enter to resume OMP")
         self.assertEqual(self.called.read_text().splitlines(), ["--resume", str(session)])
 
+    def test_session_without_messages_has_no_idle_timestamp(self):
+        session = ROOT / "no-messages.jsonl"
+        header = json.dumps({"type": "session", "version": 3, "id": "no-messages"})
+        for contents in ("", header, header + "\n"):
+            with self.subTest(contents=contents):
+                session.write_text(contents)
+                self.assertIsNone(resume.last_message(str(session)))
+
     def test_unchanged_pty_link_requires_the_same_explicit_session(self):
         resume.CRUMBS.mkdir(parents=True, exist_ok=True)
         session = ROOT / "same.jsonl"
