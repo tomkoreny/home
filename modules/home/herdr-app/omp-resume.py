@@ -31,7 +31,9 @@ usage: omp-resume.py HC [--park-idle [--dry-run]]
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
+import mmap
 import os
 import pwd
 import select
@@ -193,13 +195,34 @@ def visible_terminals() -> set[str]:
     home = Path(os.environ.get("HERDR_APP_HOME") or Path.home() / ".config/herdr-app")
     if not (home / "herdr-app.sock").is_socket():
         return set()
-    window = subprocess.run(["herdr-app", "ls"], capture_output=True, text=True, timeout=10, check=True)
+    window = subprocess.run(["herdr-app", "ls"], capture_output=True, text=True, timeout=10)
+    # After an unclean shutdown the socket can outlive the window. Don't
+    # mistake a hung window or a permission error for an absent one.
+    if window.returncode and window.stderr.startswith("herdr-app: no Herdr window at "):
+        if "(os error 111)" in window.stderr or "(os error 2)" in window.stderr:
+            return set()
+    window.check_returncode()
     return {
         pane["terminal"]
         for space in json.loads(window.stdout)["spaces"] if space["active"] and not space.get("machine")
         for tab in space["tabs"] if tab["active"]
         for pane in tab["terminals"]
     }
+
+
+def last_message(session: str) -> float | None:
+    """Read backwards past OMP's restore bookkeeping, not through the whole conversation."""
+    with open(session, "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        end = len(data)
+        while end:
+            start = data.rfind(b"\n", 0, end) + 1
+            if start < end:
+                entry = json.loads(data[start:end])
+                if entry.get("type") == "message" and (entry.get("message") or {}).get("role") in ("user", "assistant"):
+                    stamp = entry.get("timestamp")
+                    return dt.datetime.fromisoformat(stamp).timestamp() if isinstance(stamp, str) else None
+            end = start - 1
+    return None
 
 
 def idle_session(info: dict, cutoff: float) -> str | None:
@@ -209,7 +232,7 @@ def idle_session(info: dict, cutoff: float) -> str | None:
     root, pid = info.get("pid"), fg.get("pid")
     if (info["state"] != "live" or not info["keep"] or info.get("parent") or not info["labels"].get("herdr.tab")
             or status.get("app") != "omp" or status.get("state") not in ("idle", "done")
-            or not info.get("status_ms") or info["status_ms"] > cutoff * 1000
+            or not info.get("status_ms")
             or not root or not pid or root == pid or fg.get("name") != "omp" or not is_shell(root)):
         return None
     proc = Path(f"/proc/{pid}")
@@ -225,7 +248,16 @@ def idle_session(info: dict, cutoff: float) -> str | None:
     _, session = crumb_session(pty, since - 5, fg.get("argv"))
     if not session or not session.isprintable() or not Path(session).is_absolute():
         return None
-    return session if os.stat(session).st_mtime <= cutoff else None
+    if info["status_ms"] <= cutoff * 1000 and os.stat(session).st_mtime <= cutoff:
+        return session
+    # Core recovery starts every kept OMP with --restore, resetting both
+    # clocks even when nobody touched the session. A deliberate --resume
+    # (including Enter on a parked tab) gets a fresh 24 hours instead.
+    if (fg.get("argv") or [])[1:] == ["--restore", session]:
+        last = last_message(session)
+        if last is not None and last <= cutoff:
+            return session
+    return None
 
 
 def park_terminal(address: str, cutoff: float, dry_run: bool) -> bool:
@@ -243,6 +275,7 @@ def park_terminal(address: str, cutoff: float, dry_run: bool) -> bool:
     try:
         current = hc("get", address)
         if (current["created_ms"] != info["created_ms"] or current.get("pid") != root
+                or current.get("status_ms") != info["status_ms"]
                 or (current.get("foreground") or {}).get("pid") != pid
                 or process_id(root) != shell or idle_session(current, cutoff) != session):
             return False

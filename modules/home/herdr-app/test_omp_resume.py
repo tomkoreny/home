@@ -11,6 +11,7 @@ import importlib.util
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -127,6 +128,15 @@ class RecoveryTests(unittest.TestCase):
         wait_for(lambda: hc("get", address).get("pid") not in (None, before["pid"]), "the terminal to come back")
         return address, records, session
 
+    @unittest.skipUnless(sys.platform == "linux" and shutil.which("herdr-app"), "needs the desktop CLI")
+    def test_dead_window_socket_after_restart_does_not_block_parking(self):
+        os.environ["HERDR_APP_HOME"] = str(ROOT)
+        sock = ROOT / "herdr-app.sock"
+        with socket.socket(socket.AF_UNIX) as window:
+            window.bind(str(sock))
+        self.addCleanup(sock.unlink)
+        self.assertEqual(resume.visible_terminals(), set())
+
     @unittest.skipUnless(sys.platform == "linux", "only NixOS parks idle sessions")
     def test_park_only_idle_app_shell_and_resume_its_exact_session(self):
         # The real core owns the terminal, the foreground process and the status.
@@ -155,6 +165,7 @@ class RecoveryTests(unittest.TestCase):
         root = wait_for(lambda: hc("get", address).get("pid"), "the shell")
         pty = resume.pty_of(root)
         hc("send", address, f"omp '{session}' {pty.removeprefix('pts-')}")
+
         def ready():
             info = hc("get", address)
             return ((info.get("status") or {}).get("state") == "idle"
@@ -162,6 +173,17 @@ class RecoveryTests(unittest.TestCase):
 
         info = wait_for(ready, "both the idle report and the foreground process")
         now = time.time()
+        # A reboot has just updated status_ms and appended bookkeeping to
+        # the file, but the last conversation was well over a day ago.
+        restored = {**info, "foreground": {**info["foreground"], "argv": ["omp", "--restore", str(session)]}}
+        with session.open("a") as out:
+            out.write('{"type":"message","timestamp":"2020-01-01T00:00:00Z","message":{"role":"assistant"}}\n')
+            out.write(json.dumps({"type": "custom", "data": "x" * 70000}) + "\n")
+        self.assertEqual(resume.idle_session(restored, now - 86400), str(session))
+        self.assertIsNone(resume.idle_session(info, now - 86400))
+        with session.open("a") as out:
+            out.write('{"type":"message","timestamp":"2099-01-01T00:00:00Z","message":{"role":"user"}}\n')
+        self.assertIsNone(resume.idle_session(restored, now - 86400))
         for state in ("working", "blocked", "error"):
             busy = {**info, "status": {"state": state, "app": "omp"}}
             self.assertIsNone(resume.idle_session(busy, now + 1))
