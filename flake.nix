@@ -21,7 +21,7 @@
       inputs.rust-overlay.follows = "rust-overlay";
     };
     komai-src = {
-      url = "github:etkecc/komai/v2026.12.18.0";
+      url = "github:etkecc/komai/v2026.12.22.0";
       flake = false;
     };
     # Hyprland deliberately does NOT follow our nixpkgs: upstream recommends
