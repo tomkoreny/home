@@ -209,6 +209,14 @@ PINS = [
             "https://github.com/flectar/mail/releases/download/v{version}/flectar-mail-{version}-linux-x64.AppImage",
         )]},
     ),
+    Pin(
+        "tern", "auto", github_latest("stencil-hq/tern"),
+        {"modules/home/tern/package.nix": r'^  version = "([^"]+)";'},
+        {"modules/home/tern/package.nix": [Source(
+            "stencil-hq/tern/releases/download",
+            "https://github.com/stencil-hq/tern/releases/download/v{version}/Tern-{version}-linux-x86_64.tar.gz",
+        )]},
+    ),
     # The herdr-chat mod in chat.nix is pinned to a commit that was read, and
     # stays put; building it loads the mod in the bumped app (build-moving.sh).
     Pin(

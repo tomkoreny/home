@@ -151,6 +151,7 @@ in
   tomkoreny.komai.enable = true;
   tomkoreny.flectar-mail.enable = true;
   tomkoreny.herdr-app.enable = true;
+  tomkoreny.tern.enable = true;
   tomkoreny.web-playback.enable = true;
   tomkoreny.moshi-hook.enable = true;
   tomkoreny.quickshell-osd = {

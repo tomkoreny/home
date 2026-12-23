@@ -66,6 +66,7 @@ in
           "jellyfin-mpv-shim"
           "moshi-hook"
           "flectar-mail"
+          "tern"
         ]
       else
         [ "mtplx" ]
