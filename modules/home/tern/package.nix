@@ -16,13 +16,13 @@
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "tern";
-  version = "1.0.2";
+  version = "1.0.3";
 
   # Upstream's release build. Building from source needs a pinned nightly Rust
   # (upstream's flake is an open pull request, stencil-hq/tern#74).
   src = fetchurl {
     url = "https://github.com/stencil-hq/tern/releases/download/v${finalAttrs.version}/Tern-${finalAttrs.version}-linux-x86_64.tar.gz";
-    hash = "sha256-NGXfcuDQF6ykElnilY/edklBXGs4fJDXm1Hfv5K0Bbo=";
+    hash = "sha256-dzBIZretuffQHTKmGrN5k0pw3ziRYZDDbu/PblOnBJ0=";
   };
 
   nativeBuildInputs = [ autoPatchelfHook ];
