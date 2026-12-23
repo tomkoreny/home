@@ -70,7 +70,7 @@ let
     exec ${lib.getExe ompPackage} "$@"
   '';
   astra = "openai-codex/gpt-6.3-astra";
-  opus = "anthropic/claude-opus-5-5";
+  opus = "anthropic/claude-opus-5-6";
   # Save resets for the last half hour unless a quota block would cost at least an hour.
   savedResetPolicy = {
     autoRedeem5h = "yes";
@@ -246,7 +246,7 @@ in
       github.enabled = true;
 
       modelRoles = {
-        default = "${astra}:xhigh";
+        default = "${opus}:xhigh";
         slow = "${astra}:xhigh";
         plan = "${astra}:xhigh";
         task = "${astra}:xhigh";
