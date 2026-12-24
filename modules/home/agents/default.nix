@@ -244,6 +244,8 @@ in
       generate_image.enabled = true;
       computer.enabled = true;
       github.enabled = true;
+      # Dictation: the microphone beside Send in Tern, or holding Space.
+      stt.enabled = true;
 
       modelRoles = {
         default = "${opus}:xhigh";
