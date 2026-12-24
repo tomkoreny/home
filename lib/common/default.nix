@@ -205,6 +205,26 @@ rec {
     # "0xAARRGGBB" (prefix "0x"). `alpha` is two hex digits.
     accentWithAlpha = prefix: alpha: prefix + alpha + builtins.substring 1 6 stylix.accent;
 
+    # A Ghostty theme (`programs.ghostty.themes.<name>`) as "#rrggbb" strings
+    # and an ordered 16-entry `ansi` list, for apps that take the same terminal
+    # colours in a format of their own. Stylix writes its colours without "#",
+    # and the option wraps single values in a list.
+    terminalColors =
+      lib: theme:
+      let
+        hexOf = value: "#" + lib.removePrefix "#" (lib.head (lib.toList value));
+        slot = entry: lib.toInt (lib.head (lib.splitString "=" entry));
+      in
+      {
+        background = hexOf theme.background;
+        foreground = hexOf theme.foreground;
+        selection = hexOf theme.selection-background;
+        cursor = hexOf theme.cursor-color;
+        ansi = map (entry: hexOf (lib.last (lib.splitString "=" entry))) (
+          lib.sort (a: b: slot a < slot b) theme.palette
+        );
+      };
+
     # Core theme settings (shared across all platforms)
     # Takes no `pkgs`: the scheme is a repo-local file, so evaluating a
     # x86_64-linux home from an aarch64-darwin machine no longer has to realise

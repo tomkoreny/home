@@ -86,24 +86,12 @@ let
 
   common = import ../../../lib/common { };
   ghostty = config.programs.ghostty;
-  hexOf =
-    value: "#" + lib.removePrefix "#" (if builtins.isList value then builtins.head value else value);
   # A Ghostty theme as the app's theme file: the terminal colours as they are,
   # and the accent the app's panels and buttons use.
   appTheme =
     name: accent:
-    let
-      theme = ghostty.themes.${name};
-      slot = entry: lib.toInt (builtins.head (lib.splitString "=" entry));
-    in
-    {
-      background = hexOf theme.background;
-      foreground = hexOf theme.foreground;
-      selection = hexOf theme.selection-background;
-      cursor = hexOf theme.cursor-color;
-      ansi = map (entry: hexOf (lib.last (lib.splitString "=" entry))) (
-        lib.sort (a: b: slot a < slot b) theme.palette
-      );
+    common.stylix.terminalColors lib ghostty.themes.${name}
+    // {
       colors.accent = accent;
     };
   appThemes = {

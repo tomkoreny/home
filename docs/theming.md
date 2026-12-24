@@ -187,28 +187,34 @@ flavor is active, so a single shared-accent override would be wrong in one of
 the two modes. Each flavor keeps its own Catppuccin blue.
 
 **OMP** picks a theme slot from the terminal background (OSC 11, then
-`COLORFGBG`, then a macOS fallback, then dark). Its `theme.light` used to be the
-generic built-in `light`, so light mode looked like a dark theme dropped onto a
-pale background. `modules/home/agents/default.nix` now generates a real
-Catppuccin Latte theme into `~/.omp/agent/themes/catppuccin-latte-stylix.json`
-and points `theme.light` at it. The `-stylix` suffix matters: built-in theme
-names take precedence over custom files of the same name.
+`COLORFGBG`, then a macOS fallback, then dark). `modules/home/agents/default.nix`
+generates a theme for each slot into `~/.omp/agent/themes/`:
+`catppuccin-mocha-stylix.json`, Mocha on `common.stylix.background` with
+`common.stylix.accent`, and `catppuccin-latte-stylix.json`, Latte with
+`common.stylix.accentLight`. Both come from one mapping of colours to OMP's
+tokens. The `-stylix` suffix matters: built-in theme names take precedence over
+custom files of the same name.
 
-Two conventions in that theme:
+Two conventions in those themes:
 
 - Tokens that must track the terminal (`text`, `toolTitle`, `mdCodeBlock`,
   `syntaxVariable`, `statusLineOutput`, the message-body colours) are set to
-  `""`, which OMP renders as "terminal default", so they inherit Ghostty's
+  `""`, which OMP renders as "terminal default", so they inherit the terminal's
   active foreground instead of pinning a second one.
-- Text-bearing colours are Latte hues darkened until they clear 4:1 on Latte's
-  base, the same rule that produces `accentLight`. Upstream Latte's yellow,
-  peach, sky and pink sit at 2.3-2.6:1, which is unreadable for code. Borders,
-  background tints and comments keep the pure Latte values.
+- In the light theme, text-bearing colours are Latte hues darkened until they
+  clear 4:1 on Latte's base, the same rule that produces `accentLight`. Upstream
+  Latte's yellow, peach, sky and pink sit at 2.3-2.6:1, which is unreadable for
+  code. Borders, background tints and comments keep the pure Latte values.
 
-`theme.dark` stays on OMP's built-in `titanium`; only the light slot was broken.
-Switching it to a generated Mocha theme would be the same exercise.
+**Tern** follows OMP's `theme.dark` and `theme.light` until a theme is picked in
+its own settings, so it wears the same two themes, and nothing is set for it.
+Their `terminal` section is there for Tern: it holds the background, text, cursor
+and 16 ANSI colours of Ghostty's `stylix` and `stylix-light`. Tern darkens the
+light ones that have less than 3:1 contrast, so green and yellow look deeper
+there than in Ghostty. A theme picked in Tern overrides all of this;
+**Settings -> Appearance -> Follow omp** goes back.
 
-Verify the OMP theme without touching the live agent directory:
+Verify the OMP themes without touching the live agent directory:
 
 ```bash
 mkdir -p /tmp/ompdir/themes
@@ -218,11 +224,11 @@ printf 'theme:\n  dark: catppuccin-latte-stylix\n  light: catppuccin-latte-styli
 PI_CODING_AGENT_DIR=/tmp/ompdir omp gallery --tool read --state success --width 80 | cat -v
 ```
 
-Forcing both slots to the light theme sidesteps background detection; the ANSI
-codes in the output are the check (`38;2;23;111;179` is the light accent,
-`48;2;215;230;217` the success tint). A theme that fails validation makes OMP
-fall back to its built-in `dark`, which is easy to mistake for "detection did
-not switch".
+Forcing both slots to one theme sidesteps background detection; the ANSI codes in
+the output are the check (`38;2;23;111;179` is the light accent,
+`48;2;215;230;217` the light success tint, `48;2;23;32;23` the dark one). A theme
+that fails validation makes OMP fall back to its built-in `dark`, which is easy
+to mistake for "detection did not switch".
 
 ## Element
 

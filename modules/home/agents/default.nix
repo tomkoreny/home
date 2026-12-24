@@ -78,14 +78,36 @@ let
     minBlockedMinutes = 60;
     salvageHorizonHours = 0.5;
   };
-  accentLight = common.stylix.accentLight;
 
-  # OMP picks a theme slot from the terminal background, so the light slot needs
-  # a real Catppuccin Latte theme rather than OMP's generic built-in `light`.
+  # OMP picks a theme slot from the terminal background, so each slot gets a
+  # Catppuccin theme on the shared colours: Mocha on the true black in the dark,
+  # Latte in the light. Tern has no theme of its own set and wears the same two.
   # Custom themes live in ~/.omp/agent/themes/<name>.json and every colour token
   # is required; `""` means "terminal default", which keeps text in step with
-  # whatever Ghostty's active theme uses.
-  #
+  # whatever the terminal's active theme uses.
+  mocha = {
+    base = common.stylix.background;
+    mantle = "#181825";
+    crust = "#11111b";
+    surface0 = "#313244";
+    surface1 = "#45475a";
+    surface2 = "#585b70";
+    overlay1 = "#7f849c";
+    overlay2 = "#9399b2";
+    subtext0 = "#a6adc8";
+    red = "#f38ba8";
+    mauve = "#cba6f7";
+    green = "#a6e3a1";
+    yellow = "#f9e2af";
+    peach = "#fab387";
+    teal = "#94e2d5";
+    sapphire = "#74c7ec";
+    pink = "#f5c2e7";
+    # Green and red at 14% and 12% over black, for the tool result frames.
+    successBg = "#172017";
+    errorBg = "#1d1114";
+  };
+
   # Text-bearing roles use Latte hues darkened until they clear 4:1 on Latte's
   # base (#eff1f5), the same rule that produces the shared light accent. Pure
   # Latte values stay where they only need to be distinguishable: borders,
@@ -103,99 +125,132 @@ let
     red = "#d20f39";
     mauve = "#8839ef";
     # Darkened for readability on `base`; upstream Latte sits at 2.3-3.0:1.
-    greenInk = "#338022";
-    yellowInk = "#9c6314";
-    peachInk = "#be4b08";
-    tealInk = "#147c82";
-    sapphireInk = "#1a7f91";
-    pinkInk = "#a4538e";
+    green = "#338022";
+    yellow = "#9c6314";
+    peach = "#be4b08";
+    teal = "#147c82";
+    sapphire = "#1a7f91";
+    pink = "#a4538e";
     # Green and red at 14% and 12% over `base`, for the tool result frames.
     successBg = "#d7e6d9";
     errorBg = "#ecd6de";
   };
 
-  ompLatteTheme = {
+  mkOmpTheme =
+    {
+      name,
+      accent,
+      palette,
+      ghosttyTheme,
+    }:
+    {
+      inherit name;
+      colors = {
+        inherit accent;
+        border = palette.surface1;
+        borderAccent = accent;
+        borderMuted = palette.surface0;
+        success = palette.green;
+        error = palette.red;
+        warning = palette.yellow;
+        muted = palette.subtext0;
+        dim = palette.overlay1;
+        text = "";
+        thinkingText = palette.subtext0;
+
+        selectedBg = palette.surface0;
+        userMessageBg = palette.mantle;
+        userMessageText = "";
+        customMessageBg = palette.crust;
+        customMessageText = "";
+        customMessageLabel = accent;
+        toolPendingBg = palette.mantle;
+        toolSuccessBg = palette.successBg;
+        toolErrorBg = palette.errorBg;
+        toolTitle = "";
+        toolOutput = palette.subtext0;
+
+        mdHeading = accent;
+        mdLink = accent;
+        mdLinkUrl = palette.subtext0;
+        mdCode = palette.mauve;
+        mdCodeBlock = "";
+        mdCodeBlockBorder = palette.surface1;
+        mdQuote = palette.subtext0;
+        mdQuoteBorder = palette.surface1;
+        mdHr = palette.surface1;
+        mdListBullet = accent;
+
+        toolDiffAdded = palette.green;
+        toolDiffRemoved = palette.red;
+        toolDiffContext = palette.subtext0;
+
+        syntaxComment = palette.overlay2;
+        syntaxKeyword = palette.mauve;
+        syntaxFunction = accent;
+        syntaxVariable = "";
+        syntaxString = palette.green;
+        syntaxNumber = palette.peach;
+        syntaxType = palette.yellow;
+        syntaxOperator = palette.teal;
+        syntaxPunctuation = palette.subtext0;
+
+        thinkingOff = palette.overlay1;
+        thinkingMinimal = palette.overlay2;
+        thinkingLow = accent;
+        thinkingMedium = palette.teal;
+        thinkingHigh = palette.mauve;
+        thinkingXhigh = palette.red;
+        thinkingMax = palette.pink;
+        bashMode = palette.teal;
+        pythonMode = palette.mauve;
+
+        statusLineBg = palette.mantle;
+        statusLineSep = palette.surface2;
+        statusLineModel = palette.mauve;
+        statusLinePath = accent;
+        statusLineGitClean = palette.green;
+        statusLineGitDirty = palette.yellow;
+        statusLineContext = palette.teal;
+        statusLineSpend = palette.sapphire;
+        statusLineStaged = palette.green;
+        statusLineDirty = palette.peach;
+        statusLineUntracked = palette.red;
+        statusLineOutput = "";
+        statusLineCost = palette.peach;
+        statusLineSubagents = palette.mauve;
+      };
+      export = {
+        pageBg = palette.base;
+        cardBg = palette.mantle;
+        infoBg = palette.crust;
+      };
+      # Read by Tern: the terminal it draws gets Ghostty's palette, where it
+      # would otherwise make up 16 colours from the ones above. Tern still
+      # adjusts a colour that has under 3:1 contrast, as several Latte ones do.
+      terminal = {
+        inherit (common.stylix.terminalColors lib config.programs.ghostty.themes.${ghosttyTheme})
+          background
+          foreground
+          cursor
+          ansi
+          ;
+      };
+    };
+
+  # Built-in theme names win over custom files of the same name, hence the
+  # `-stylix` suffix.
+  ompDarkTheme = mkOmpTheme {
+    name = "catppuccin-mocha-stylix";
+    accent = common.stylix.accent;
+    palette = mocha;
+    ghosttyTheme = "stylix";
+  };
+  ompLightTheme = mkOmpTheme {
     name = "catppuccin-latte-stylix";
-    colors = {
-      accent = accentLight;
-      border = latte.surface1;
-      borderAccent = accentLight;
-      borderMuted = latte.surface0;
-      success = latte.greenInk;
-      error = latte.red;
-      warning = latte.yellowInk;
-      muted = latte.subtext0;
-      dim = latte.overlay1;
-      text = "";
-      thinkingText = latte.subtext0;
-
-      selectedBg = latte.surface0;
-      userMessageBg = latte.mantle;
-      userMessageText = "";
-      customMessageBg = latte.crust;
-      customMessageText = "";
-      customMessageLabel = accentLight;
-      toolPendingBg = latte.mantle;
-      toolSuccessBg = latte.successBg;
-      toolErrorBg = latte.errorBg;
-      toolTitle = "";
-      toolOutput = latte.subtext0;
-
-      mdHeading = accentLight;
-      mdLink = accentLight;
-      mdLinkUrl = latte.subtext0;
-      mdCode = latte.mauve;
-      mdCodeBlock = "";
-      mdCodeBlockBorder = latte.surface1;
-      mdQuote = latte.subtext0;
-      mdQuoteBorder = latte.surface1;
-      mdHr = latte.surface1;
-      mdListBullet = accentLight;
-
-      toolDiffAdded = latte.greenInk;
-      toolDiffRemoved = latte.red;
-      toolDiffContext = latte.subtext0;
-
-      syntaxComment = latte.overlay2;
-      syntaxKeyword = latte.mauve;
-      syntaxFunction = accentLight;
-      syntaxVariable = "";
-      syntaxString = latte.greenInk;
-      syntaxNumber = latte.peachInk;
-      syntaxType = latte.yellowInk;
-      syntaxOperator = latte.tealInk;
-      syntaxPunctuation = latte.subtext0;
-
-      thinkingOff = latte.overlay1;
-      thinkingMinimal = latte.overlay2;
-      thinkingLow = accentLight;
-      thinkingMedium = latte.tealInk;
-      thinkingHigh = latte.mauve;
-      thinkingXhigh = latte.red;
-      thinkingMax = latte.pinkInk;
-      bashMode = latte.tealInk;
-      pythonMode = latte.mauve;
-
-      statusLineBg = latte.mantle;
-      statusLineSep = latte.surface2;
-      statusLineModel = latte.mauve;
-      statusLinePath = accentLight;
-      statusLineGitClean = latte.greenInk;
-      statusLineGitDirty = latte.yellowInk;
-      statusLineContext = latte.tealInk;
-      statusLineSpend = latte.sapphireInk;
-      statusLineStaged = latte.greenInk;
-      statusLineDirty = latte.peachInk;
-      statusLineUntracked = latte.red;
-      statusLineOutput = "";
-      statusLineCost = latte.peachInk;
-      statusLineSubagents = latte.mauve;
-    };
-    export = {
-      pageBg = latte.base;
-      cardBg = latte.mantle;
-      infoBg = latte.crust;
-    };
+    accent = common.stylix.accentLight;
+    palette = latte;
+    ghosttyTheme = "stylix-light";
   };
 in
 {
@@ -320,10 +375,8 @@ in
       # extra packages.
       python.interpreter = lib.getExe pkgs.python3;
       theme = {
-        dark = "titanium";
-        # Generated below. The name carries the `-stylix` suffix because
-        # built-in theme names win over custom files of the same name.
-        light = ompLatteTheme.name;
+        dark = ompDarkTheme.name;
+        light = ompLightTheme.name;
       };
       # OMP re-runs the setup wizard (theme picker included) whenever this is
       # older than the onboarding version the running build writes; every
@@ -366,8 +419,8 @@ in
       ".omp/agent/skills/frontend-design/SKILL.md".source = ./agent/skills/frontend-design/SKILL.md;
       ".omp/agent/skills/frontend-design/LICENSE.txt".source = ./agent/skills/frontend-design/LICENSE.txt;
 
-      # Light-slot theme; see the comment above the definition.
-      ".omp/agent/themes/${ompLatteTheme.name}.json".text = builtins.toJSON ompLatteTheme;
+      ".omp/agent/themes/${ompDarkTheme.name}.json".text = builtins.toJSON ompDarkTheme;
+      ".omp/agent/themes/${ompLightTheme.name}.json".text = builtins.toJSON ompLightTheme;
 
       # OMP shadows both of these with its own native files above; they carry
       # the same rules for sessions run through Claude Code and Codex directly.
