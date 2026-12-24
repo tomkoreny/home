@@ -213,6 +213,17 @@ in
     # reads the sops-nix runtime secret immediately before starting OMP.
     programs.omp.package = ompWithHindsight;
 
+    # OMP starts a language server it finds on PATH for the files it knows, and
+    # so gives agents definitions, references and errors after an edit. The one
+    # for TypeScript comes from ../packages. Sessions in one project share them.
+    home.packages = [
+      pkgs.nixd
+      pkgs.basedpyright
+      pkgs.bash-language-server
+      # What bash-language-server reports errors with.
+      pkgs.shellcheck
+    ];
+
     # Copied to ~/.omp/agent/config.yml as a writable file on every switch:
     # OMP's own /settings edits persist until the next rebuild overwrites
     # them, so change settings here rather than in the TUI.
@@ -234,9 +245,10 @@ in
       power = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
         sleepPrevention = "off";
       };
-      # Agents default to hidden, project-shared Chromium so nothing opens on
-      # screen. Relay into Helium (`app.relay: true`) is reserved for tasks that
-      # need the user's logged-in session; see agent/RULES.md.
+      # Agents default to a hidden browser (ABKit from ../tern, or Chromium
+      # where ABKit falls short) so nothing opens on screen. Relay into Helium
+      # (`app.relay: true`) is reserved for tasks that need the user's logged-in
+      # session; see agent/RULES.md.
       browser.headless = true;
       # Opt-in tools. `generate_image` runs on the `image` model role;
       # `computer` is the host-desktop Eval prelude (screenshots, input,
