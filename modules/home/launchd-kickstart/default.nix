@@ -17,7 +17,8 @@
     lib.hm.dag.entryAfter [ "setupLaunchAgents" "sops-nix" ] ''
       domain="gui/$(/usr/bin/id -u)"
       for plist in "$HOME"/Library/LaunchAgents/org.nix-community.home.*.plist \
-        "$HOME"/Library/LaunchAgents/org.nixos.*.plist; do
+        "$HOME"/Library/LaunchAgents/org.nixos.*.plist \
+        "$HOME"/Library/LaunchAgents/so.stencil.tern.remote.plist; do
         [[ -e "$plist" ]] || continue
         label=$(/usr/bin/basename "$plist" .plist)
         state=$(/bin/launchctl print "$domain/$label" 2>/dev/null || true)

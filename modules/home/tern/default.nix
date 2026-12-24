@@ -9,8 +9,14 @@
 # Connect from mobile… in the window's palette): that adds the phone's key to
 # ~/.ssh/authorized_keys, so a paired phone can do what an SSH login can.
 #
+# On macOS that service is a launchd agent, which has to be written outside
+# Home Manager: modules/darwin/tern-remote.
+#
 # Tern does not update itself from the Nix store; the pin follows upstream
-# through .github/scripts/bump-pins.py.
+# through .github/scripts/bump-pins.py. On macOS it is upstream's signed bundle,
+# unchanged, linked into ~/Applications/Home Manager Apps. What macOS lets the
+# programs in it use (microphone, local network, folders) is granted to Tern by
+# its signature, once by hand: Set up macOS permissions in Tern's palette.
 {
   config,
   lib,
@@ -20,6 +26,12 @@
 let
   cfg = config.tomkoreny.tern;
   tern = pkgs.callPackage ./package.nix { };
+  inherit (pkgs.stdenv.hostPlatform) isDarwin isLinux;
+  settingsFile =
+    if isDarwin then
+      "${config.home.homeDirectory}/Library/Application Support/Tern/settings.json"
+    else
+      "${config.xdg.configHome}/tern/settings.json";
 
   # Written once, when Tern has no settings yet: the app owns the file and
   # keeps in it only what differs from its defaults.
@@ -28,6 +40,13 @@ let
       tabs = "Vertical";
       crash_reports = false;
       auto_update = false;
+      # An OMP left idle for a day in a hidden pane is stopped, its screen
+      # kept, and resumes when the pane is used again.
+      hibernate = {
+        enabled = true;
+        idle_minutes = 1440;
+        visible_idle_minutes = 0;
+      };
     }
   );
 in
@@ -35,21 +54,22 @@ in
   options.tomkoreny.tern.enable = lib.mkEnableOption "the Tern terminal and its remote service for the phone";
 
   config = lib.mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = pkgs.stdenv.hostPlatform.system == "x86_64-linux";
-        message = "The Tern module packages only the x86_64 Linux release.";
-      }
-    ];
-
     home.packages = [ tern ];
 
     home.activation.ternSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      ternSettings=${lib.escapeShellArg "${config.xdg.configHome}/tern/settings.json"}
+      ternSettings=${lib.escapeShellArg settingsFile}
       if [[ ! -e "$ternSettings" ]]; then
         run install -D -m 644 ${seedSettings} "$ternSettings"
       fi
     '';
+
+    home.activation.ternLaunchServices = lib.mkIf isDarwin (
+      import ../../../lib/launch-services.nix {
+        inherit lib;
+        package = tern;
+        app = "Tern.app";
+      }
+    );
 
     # Upstream's unit (app/tern/dist/tern-remote-user.service) under the name
     # `tern remote install --user` gives it, which is how Tern sees that remote
@@ -57,7 +77,7 @@ in
     # phone comes in through Stencil's relay (my.omp.sh) until the two find a
     # direct path. --no-portmap keeps it from asking the router to forward the
     # port.
-    systemd.user.services.tern-remote = {
+    systemd.user.services.tern-remote = lib.mkIf isLinux {
       Unit = {
         Description = "Tern remote sessions for paired devices";
         StartLimitIntervalSec = 60;

@@ -57,6 +57,7 @@ in
       "komai"
       "herdr-app"
       "herdr-core"
+      "tern"
     ]
     ++ (
       if linux then
@@ -66,7 +67,6 @@ in
           "jellyfin-mpv-shim"
           "moshi-hook"
           "flectar-mail"
-          "tern"
         ]
       else
         [ "mtplx" ]

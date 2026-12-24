@@ -212,10 +212,10 @@ PINS = [
     Pin(
         "tern", "auto", github_latest("stencil-hq/tern"),
         {"modules/home/tern/package.nix": r'^  version = "([^"]+)";'},
-        {"modules/home/tern/package.nix": [Source(
-            "stencil-hq/tern/releases/download",
-            "https://github.com/stencil-hq/tern/releases/download/v{version}/Tern-{version}-linux-x86_64.tar.gz",
-        )]},
+        {"modules/home/tern/package.nix": [
+            Source("-linux-x86_64.tar.gz", "https://github.com/stencil-hq/tern/releases/download/v{version}/Tern-{version}-linux-x86_64.tar.gz"),
+            Source("-macos-arm64.zip", "https://github.com/stencil-hq/tern/releases/download/v{version}/Tern-{version}-macos-arm64.zip"),
+        ]},
     ),
     # The herdr-chat mod in chat.nix is pinned to a commit that was read, and
     # stays put; building it loads the mod in the bumped app (build-moving.sh).

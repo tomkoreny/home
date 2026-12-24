@@ -16,6 +16,8 @@ in
   tomkoreny.komai.enable = true;
   # The Herdr app with the OMP chat view, the same setup as on NixOS.
   tomkoreny.herdr-app.enable = true;
+  # Its remote service is switched on in systems/aarch64-darwin/macos.
+  tomkoreny.tern.enable = true;
   # Status island in the menu bar: Notion todos, Polaris tasks, timers, herdr, AI usage.
   tomkoreny.sketchybar.enable = true;
   # This Mac is backed up (systems/aarch64-darwin/macos), so the bar watches it.

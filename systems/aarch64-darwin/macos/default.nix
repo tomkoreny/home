@@ -61,6 +61,8 @@ in
     enable = true;
     restartOnSwitch = [ "org.nixos.strongswan" ];
   };
+  # Tern's sessions here, for the phone and for Tern on NixOS.
+  tomkoreny.darwin.tern-remote.enable = true;
   # Local I2P proxies and a stable, sops-backed Yggdrasil identity.
   tomkoreny.darwin.privacy-networks.enable = true;
   # Weekly: drop Nix generations older than 14 days, then collect garbage.
@@ -262,7 +264,8 @@ in
   # Wi-Fi and the public Yggdrasil overlay, so only public keys are accepted,
   # matching the NixOS host, and only the keys declared above: without
   # `AuthorizedKeysFile none`, sshd also accepts whatever is in
-  # ~/.ssh/authorized_keys, where an undeclared key sat until 2026-11-14.
+  # ~/.ssh/authorized_keys, where an undeclared key sat until 2026-11-14. Tern's
+  # remote service does read that file (modules/darwin/tern-remote).
   services.openssh = {
     enable = true;
     extraConfig = ''
