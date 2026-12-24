@@ -126,6 +126,20 @@ clangStdenv.mkDerivation {
     "-DTESSERACT_GITHUB_REPO="
   ];
 
+  # While the browser signs in, the SDK listens on a loopback port and takes
+  # the first request as the answer. moshi-hook sends `GET /` to every new
+  # local port within seconds, which cancelled each sign-in. The real redirect
+  # always carries a query, so turn away requests without one.
+  postPatch = ''
+    substituteInPlace "$cargoDepsCopy/matrix-sdk-0.21.0/src/utils/local_server.rs" \
+      --replace-fail '// We only need to get the first response so we consume the' \
+        'if request.uri().query().is_none() {
+                    return Ok(StatusCode::NOT_FOUND.into_response());
+                }
+
+                // We only need to get the first response so we consume the'
+  '';
+
   # Corrosion runs `cargo install` for cxxbridge during the build unless it
   # finds the matching version on PATH.
   preConfigure = ''
