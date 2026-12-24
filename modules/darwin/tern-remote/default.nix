@@ -15,6 +15,20 @@
 # refuses and no ssh agent is set (measured with herdr-core, see
 # modules/home/herdr-app).
 #
+# So do not add this Mac on another computer with Add remote host… or `tern
+# remote setup`: over ssh they take a service in the desktop login for an old
+# install and move it to the background domain (1.0.3, daemon/remote/setup.rs
+# and install.rs). Run there instead, with the endpoint id and fingerprint
+# `tern remote host-key --user` prints here:
+#
+#   tern remote trust tom@<endpoint id> <fingerprint>
+#   tern remote attach tom@<endpoint id>
+#
+# The other computer's key has to be in ~/.ssh/authorized_keys here. If the
+# service was moved, `launchctl bootout user/501/so.stencil.tern.remote` and
+# `launchctl bootstrap gui/501
+# ~/Library/LaunchAgents/so.stencil.tern.remote.plist` move it back.
+#
 # It admits the keys in ~/.ssh/authorized_keys, the file `tern remote pair`
 # adds a phone's key to. sshd on this Mac ignores that file
 # (systems/aarch64-darwin/macos), so such a key opens Tern and not ssh, but
