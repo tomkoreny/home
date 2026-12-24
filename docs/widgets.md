@@ -65,7 +65,7 @@ follows:
 | --- | --- | --- |
 | NixOS upgrade | Red `upgrade` when the last hourly auto-upgrade failed, or `no upgrade` when none has finished for 24 hours or no status record exists three hours after boot; hidden otherwise | Click to open the `nixos-upgrade.service` journal; hover for the first Nix error, the revision the run was for, and the time of the last successful upgrade. |
 | Desktop backup | Red `backup` when the last nightly restic backup failed, or `no backup` when none has finished for 50 hours; hidden otherwise | Click to open the `restic-backups-desktop.service` journal; hover for the first error and the time of the last successful backup. |
-| Herdr | Working-agent count and blocked count | Click to open the Herdr launcher mode; hover for the full working/blocked/idle summary. |
+| Herdr | Working-agent count and blocked count across the Herdr TUI, the Herdr app, and Tern | Click to open the Herdr launcher mode; hover for the working/blocked/idle summary of each. |
 | Timers | Remaining time for the next running timer and `+N` for additional timers | Click to open the timer popup. |
 | AI limits | OpenAI Codex weekly limit and Claude five-hour/weekly limits, including compact reset times | Click to invalidate and refresh OMP usage; hover for every reported limit and exact reset time. |
 | Notion tasks | Today count and, when non-zero, overdue count | Click to open the focused task manager; hover for freshness or cache errors. |
@@ -76,8 +76,12 @@ follows:
 | Notifications | Bell/DND state and unread badge | Click to open the notification centre. |
 | Session | Power glyph | Click to open the session menu. |
 
-Herdr is sampled every two seconds. AI limits and the compact Notion task list
-refresh every five minutes; clicking either widget refreshes it immediately.
+Herdr and Tern are sampled every two seconds. Tern's count includes agents on
+other machines its windows show. With every Tern window closed, only this
+machine's agents count, and one waiting for an answer counts as idle.
+
+AI limits and the compact Notion task list refresh every five minutes; clicking
+either widget refreshes it immediately.
 The Notion background refresh is intentionally the small `widget` query: Tom's
 incomplete tasks due today or earlier. Unassigned and All tasks are fetched only
 when those manager tabs open.
@@ -467,7 +471,7 @@ Escape are all supported.
 `modules/home/sketchybar/` renders the status island on macOS with
 [SketchyBar](https://felixkratz.github.io/SketchyBar/). Quickshell needs
 Wayland layer-shell and Hyprland IPC, so only the data side is shared: the same
-`notion-todos`, `work-tasks`, and `quickshell-timer` helpers from
+`notion-todos`, `work-tasks`, `quickshell-timer`, and `tern-agents` helpers from
 `modules/home/bar-backends/` plus `herdr api snapshot`, `hc ls` for the Herdr
 app's agents, and `omp usage --json`.
 `tomkoreny.sketchybar.enable = true` in `homes/aarch64-darwin/tom@macos`
@@ -497,7 +501,7 @@ Every item runs
 | --- | --- | --- |
 | upgrade | shown only when the last auto-upgrade run failed (`upgrade`), or none has finished for 24 hours or no status record exists two hours after boot (`no upgrade`): age and revision, first error line, last success, `Open the upgrade log`; without a record, a pointer to the log instead | opens `~/Library/Logs/auto-upgrade.log` in `less` in Ghostty |
 | backup | shown only when the last backup run failed or left files out (`backup`) or none has finished for a week, or yet (`no backup`): age, first error line, last success, `Open the backup log` | opens `/var/log/mac-backup.log` in `less` in Ghostty |
-| herdr | the count covers the Herdr TUI and the Herdr app; one row per TUI pane (workspace, agent, status, title) and per Herdr app terminal (machine, space and tab, program, status) | a pane opens with `herdr-view` in Ghostty; an app terminal is shown in the Herdr app, which comes forward |
+| herdr | the count covers the Herdr TUI, the Herdr app, and Tern; one row per TUI pane (workspace, agent, status, title) and per Herdr app terminal (machine, space and tab, program, status), and one summary row for Tern | a pane opens with `herdr-view` in Ghostty; an app terminal is shown in the Herdr app, which comes forward |
 | timers | `New timer…` (native text dialog, `20m pasta`), then each timer with its remaining time | click pauses or resumes, right-click cancels |
 | AI usage | update age, account, every limit with reset time, `Refresh usage` | refresh runs `omp usage invalidate` |
 | Notion tasks | counts header, `New task…` (same capture tokens as Linux), then today's and overdue tasks | click completes, right-click opens in Notion |
@@ -607,7 +611,7 @@ does not prove QML interaction, monitor placement, focus, or compositor input.
 
 | File | Responsibility |
 | --- | --- |
-| `modules/home/bar-backends/default.nix` | Shared `tomkoreny.bar-backends` options, SOPS secrets, and the `quickshell-timer`, `notion-todos`, and `work-tasks` helper packages. |
+| `modules/home/bar-backends/default.nix` | Shared `tomkoreny.bar-backends` options, SOPS secrets, and the `quickshell-timer`, `notion-todos`, `work-tasks`, and `tern-agents` helper packages. |
 | `modules/home/quickshell-bar/default.nix` | Home Manager options, substitutions, installed QML, and `quickshell-bar.service`. |
 | `modules/home/quickshell-bar/shell.qml` | Bar windows, status widgets, component wiring, and `tom-bar` IPC. |
 | `modules/home/quickshell-bar/Launcher.qml` | Launcher presentation, mode selection, ranking, keyboard behavior, calculator/converter UI. |

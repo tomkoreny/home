@@ -260,6 +260,7 @@ let
       headsetFallbackSink = builtins.toJSON cfg.headsetFallbackSink;
       workTasksEnabled = builtins.toJSON backends.workTasks.enable;
       herdrAppEnabled = builtins.toJSON config.tomkoreny.herdr-app.enable;
+      ternEnabled = builtins.toJSON config.tomkoreny.tern.enable;
       herdr = lib.getExe herdrPackage;
       hyprctl = lib.getExe' config.wayland.windowManager.hyprland.package "hyprctl";
       omp = lib.getExe config.programs.omp.package;
@@ -390,6 +391,9 @@ let
   herdrAppService = pkgs.replaceVars ./HerdrAppService.qml {
     herdrAppAgents = lib.getExe herdrAppAgents;
   };
+  ternService = pkgs.replaceVars ./TernService.qml {
+    ternAgents = lib.getExe backends.helpers.ternAgents;
+  };
   systemUsageIndicator = pkgs.replaceVars ./SystemUsageIndicator.qml {
     inherit (themeVars) fontFamily muted text;
   };
@@ -502,6 +506,7 @@ in
       "quickshell/tom-bar/SystemUsageService.qml".source = systemUsageService;
       "quickshell/tom-bar/SystemUsageIndicator.qml".source = systemUsageIndicator;
       "quickshell/tom-bar/HerdrAppService.qml".source = herdrAppService;
+      "quickshell/tom-bar/TernService.qml".source = ternService;
       "quickshell/tom-bar/TimerPopup.qml".source = timerPopup;
       "quickshell/tom-bar/HeadsetSettingsPopup.qml".source = headsetSettingsPopup;
       "quickshell/tom-bar/VolumePopup.qml".source = volumePopup;

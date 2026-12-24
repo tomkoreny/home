@@ -79,6 +79,7 @@ let
           "@herdrView@"
           "@hc@"
           "@herdrApp@"
+          "@ternAgents@"
           "@omp@"
           "@logoDir@"
           "@aerospace@"
@@ -106,6 +107,7 @@ let
           # does not rebuild the plugin; empty when the app is not set up.
           (lib.optionalString config.tomkoreny.herdr-app.enable "${config.home.profileDirectory}/bin/hc")
           (lib.optionalString config.tomkoreny.herdr-app.enable "${config.home.profileDirectory}/bin/herdr-app")
+          (lib.optionalString config.tomkoreny.tern.enable (lib.getExe backends.helpers.ternAgents))
           (lib.getExe config.programs.omp.package)
           "${providerLogos}"
           (lib.optionalString config.tomkoreny.aerospace.enable (lib.getExe pkgs.aerospace))

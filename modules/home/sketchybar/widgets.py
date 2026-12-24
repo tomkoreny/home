@@ -4,10 +4,10 @@
 One script serves every widget so the bar items stay thin: SketchyBar runs
 `widgets.py <widget>` on each item's schedule (routine, click, subscribed
 event) and this script shells out to the same backends the Quickshell bar uses
-on Linux (`notion-todos`, `work-tasks`, `quickshell-timer`, `herdr`, `omp`) and
-pushes the result back with `sketchybar --set`. Popup rows are rebuilt from the
-data while their popup is open, and row clicks come back here as
-`widgets.py <widget> row ...`.
+on Linux (`notion-todos`, `work-tasks`, `quickshell-timer`, `tern-agents`,
+`herdr`, `omp`) and pushes the result back with `sketchybar --set`. Popup rows
+are rebuilt from the data while their popup is open, and row clicks come back
+here as `widgets.py <widget> row ...`.
 """
 
 import json
@@ -31,6 +31,7 @@ HERDR = "@herdr@"
 HERDR_VIEW = "@herdrView@"
 HC = "@hc@"  # empty when the Herdr app is disabled
 HERDR_APP = "@herdrApp@"
+TERN_AGENTS = "@ternAgents@"  # empty when Tern is disabled
 OMP = "@omp@"
 # <provider>-<tone>.png for every provider id and COLOR key: SketchyBar cannot
 # tint images, so the logos are pre-rendered in each status colour.
@@ -368,9 +369,9 @@ def battery(args: list[str]) -> None:
 
 # --- herdr -------------------------------------------------------------------
 
-# The π item counts both Herdrs, as the Quickshell bar does: the TUI's server
-# and the Herdr app's herdr-core, each while it runs. macOS has no runtime
-# directory, so herdr-core keeps its socket with its state.
+# The π item counts both Herdrs and Tern, as the Quickshell bar does: the TUI's
+# server, the Herdr app's herdr-core and Tern, each while it runs. macOS has no
+# runtime directory, so herdr-core keeps its socket with its state.
 CORE_SOCKET = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "herdr-core/default/default.sock"
 
 
@@ -391,6 +392,12 @@ def app_terminals() -> list[dict] | None:
         return None
     payload = run_json([HC, "ls", "--json"], timeout=10)
     return None if payload is None else payload.get("terminals") or []
+
+
+def tern_agents() -> tuple[int, int, int] | None:
+    """(working, blocked, idle) among Tern's agents, or None while it is not running."""
+    counts = run_json([TERN_AGENTS], timeout=10) if TERN_AGENTS else None
+    return None if counts is None else (counts["working"], counts["blocked"], counts["idle"])
 
 
 def tally(statuses: list, blocked: tuple[str, ...]) -> tuple[int, int, int]:
@@ -449,7 +456,8 @@ def herdr(args: list[str]) -> None:
     if not isinstance(snapshot, dict):
         snapshot = None
     terminals = app_terminals()
-    if snapshot is None and terminals is None:
+    tern = tern_agents()
+    if snapshot is None and terminals is None and tern is None:
         sketchybar("--set", "herdr", "label=π –", f"label.color={COLOR['subdued']}")
         if opened:
             rebuild_popup("herdr", [{"label": "Herdr · unavailable", "color": COLOR["subdued"]}])
@@ -459,7 +467,7 @@ def herdr(args: list[str]) -> None:
     # A terminal is an agent once its program reports a status. One that
     # reports an error waits for the user as a blocked one does.
     app = tally([terminal.get("status") for terminal in terminals or []], ("blocked", "error"))
-    working, blocked = tui[0] + app[0], tui[1] + app[1]
+    working, blocked, _ = map(sum, zip(tui, app, tern or (0, 0, 0)))
     label = f"π {working}  {ICON_CLOSE} {blocked}" if blocked else f"π {working}"
     color = COLOR["muted"] if blocked else COLOR["accent"] if working else COLOR["subdued"]
     sketchybar("--set", "herdr", f"label={label}", f"label.color={color}")
@@ -502,6 +510,10 @@ def herdr(args: list[str]) -> None:
             )
     elif HC:
         rows.append({"label": "Herdr app · not running", "color": COLOR["subdued"]})
+    if tern is not None:
+        rows.append({"label": agent_summary("Tern", *tern), "color": COLOR["subdued"]})
+    elif TERN_AGENTS:
+        rows.append({"label": "Tern · not running", "color": COLOR["subdued"]})
     rebuild_popup("herdr", rows)
 
 

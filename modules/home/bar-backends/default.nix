@@ -5,9 +5,9 @@
   ...
 }:
 # Data backends shared by the desktop bars: the Quickshell bar on Linux and
-# the SketchyBar port on macOS render the same Notion todos, work tasks and
-# timers, so the helper executables and their secrets live here and each bar
-# only consumes `config.tomkoreny.bar-backends.helpers`.
+# the SketchyBar port on macOS render the same Notion todos, work tasks, timers
+# and Tern agents, so the helper executables and their secrets live here and
+# each bar only consumes `config.tomkoreny.bar-backends.helpers`.
 let
   cfg = config.tomkoreny.bar-backends;
   notionTodoAssigneeId = "c3045b6d-8e81-4f7a-a5fe-ebf07f041fef";
@@ -54,10 +54,35 @@ let
     makeWrapper ${pkgs.python3}/bin/python3 "$out/bin/work-tasks" \
       --add-flags "$out/lib/work-tasks/work-tasks.py"
   '';
+
+  # Counts Tern's agents as {"working":n,"blocked":n,"idle":n} and prints
+  # nothing while Tern is not running; asking never starts it. The windows are
+  # asked first: only they know which agents wait for an answer, and they list
+  # those on other machines too. With every window closed that list is empty,
+  # while the session daemon still knows which of its own agents work.
+  ternAgentsHelper = pkgs.writeShellApplication {
+    name = "tern-agents";
+    runtimeInputs = [ pkgs.jq ];
+    text = ''
+      tern=${config.home.profileDirectory}/bin/tern
+      agents="$("$tern" agents --all-windows --json 2>/dev/null)" || exit 0
+      if [[ "$agents" == "[]" ]]; then
+        agents="$("$tern" inspect --json 2>/dev/null | jq '[
+          .panes[]
+          | select(.omp_session_file != null and .exited == null)
+          | {state: (if .working then "working" else "idle" end)}
+        ]')" || exit 0
+      fi
+      jq --compact-output '
+        def count($state): map(select(.state == $state)) | length;
+        {working: count("working"), blocked: count("waiting_input"), idle: count("idle")}
+      ' <<<"$agents"
+    '';
+  };
 in
 {
   options.tomkoreny.bar-backends = {
-    enable = lib.mkEnableOption "the Notion todo, work task and timer helpers behind the desktop bars";
+    enable = lib.mkEnableOption "the Notion todo, work task, timer and Tern agent helpers behind the desktop bars";
 
     workTasks = {
       enable = lib.mkEnableOption "independent provider-backed work tasks";
@@ -86,7 +111,7 @@ in
     helpers = lib.mkOption {
       type = lib.types.attrsOf lib.types.package;
       readOnly = true;
-      description = "Helper executables (timer, notion, work) for bar frontends to call";
+      description = "Helper executables (timer, notion, work, ternAgents) for bar frontends to call";
     };
   };
 
@@ -106,6 +131,7 @@ in
       timer = timerHelper;
       notion = notionTodoHelper;
       work = workTaskHelper;
+      ternAgents = ternAgentsHelper;
     };
 
     sops.secrets.notion-todos = {

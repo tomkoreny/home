@@ -33,13 +33,19 @@ ShellRoot {
     property int herdrBlocked: 0
     property int herdrIdle: 0
     property string herdrSummary: "Herdr · unavailable"
-    // The π item counts both Herdrs: the TUI's server above and the app's herdr-core.
-    readonly property int agentsWorking: herdrWorking + herdrApp.working
-    readonly property int agentsBlocked: herdrBlocked + herdrApp.blocked
+    // The π item counts both Herdrs, the TUI's server above and the app's
+    // herdr-core, and Tern.
+    readonly property int agentsWorking: herdrWorking + herdrApp.working + tern.working
+    readonly property int agentsBlocked: herdrBlocked + herdrApp.blocked + tern.blocked
     readonly property string herdrAppSummary: herdrApp.running
         ? agentSummary("Herdr app", herdrApp.working, herdrApp.blocked, herdrApp.idle)
         : "Herdr app · not running"
-    readonly property string agentsSummary: herdrApp.enabled ? `${herdrSummary}\n${herdrAppSummary}` : herdrSummary
+    readonly property string ternSummary: tern.running
+        ? agentSummary("Tern", tern.working, tern.blocked, tern.idle)
+        : "Tern · not running"
+    readonly property string agentsSummary: [herdrSummary]
+        .concat(herdrApp.enabled ? [herdrAppSummary] : [], tern.enabled ? [ternSummary] : [])
+        .join("\n")
     property string foregroundAppId: ""
     property var aiUsageAccounts: []
     property bool aiUsageStale: false
@@ -417,6 +423,10 @@ ShellRoot {
     HerdrAppService {
         id: herdrApp
         enabled: @herdrAppEnabled@
+    }
+    TernService {
+        id: tern
+        enabled: @ternEnabled@
     }
 
     Connections {
