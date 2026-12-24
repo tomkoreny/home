@@ -196,6 +196,17 @@ PINS = [
             Source("macos-arm64.dmg", "https://github.com/etkecc/komai/releases/download/v{version}/komai-{version}-macos-arm64.dmg"),
         ]},
     ),
+    # The Linux build also pins the hashes of upstream's Matrix SDK fork and of
+    # LiveKit's libwebrtc (modules/home/tesseract/package.nix). A release that
+    # moves either fails to evaluate or build, and the bump is reverted.
+    Pin(
+        "tesseract", "auto", github_latest("surakin/tesseract"),
+        {"modules/home/tesseract/default.nix": r'^  version = "([^"]+)";',
+         "flake.nix": flake_tag("surakin/tesseract")},
+        {"modules/home/tesseract/default.nix": [
+            Source("-arm64.dmg", "https://github.com/surakin/tesseract/releases/download/v{version}/Tesseract-{version}-arm64.dmg"),
+        ]},
+    ),
     Pin(
         "mtplx", "same-major", github_latest("youssofal/MTPLX"),
         {"modules/home/mtplx/package.nix": r'^  version = "([^"]+)";'},

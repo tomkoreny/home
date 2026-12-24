@@ -56,6 +56,7 @@ in
     [
       "betterbird"
       "komai"
+      "tesseract-matrix"
       "herdr-app"
       "herdr-core"
       "tern"

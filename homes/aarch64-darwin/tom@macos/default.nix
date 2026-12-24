@@ -14,6 +14,7 @@ in
   home.homeDirectory = "/Users/tom";
 
   tomkoreny.komai.enable = true;
+  tomkoreny.tesseract.enable = true;
   # The Herdr app with the OMP chat view, the same setup as on NixOS.
   tomkoreny.herdr-app.enable = true;
   # Its remote service is switched on in systems/aarch64-darwin/macos.

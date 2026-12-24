@@ -1608,7 +1608,8 @@
         "rust-overlay": "rust-overlay_2",
         "sikarugir-tap": "sikarugir-tap",
         "sops-nix": "sops-nix",
-        "stylix": "stylix"
+        "stylix": "stylix",
+        "tesseract-src": "tesseract-src"
       }
     },
     "rust-overlay": {
@@ -1908,6 +1909,23 @@
         "owner": "nix-systems",
         "ref": "future-26.11",
         "repo": "default",
+        "type": "github"
+      }
+    },
+    "tesseract-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797800409,
+        "narHash": "sha256-ZAle587DbqKXeFx41AzBrepIf+aoyR+NS0dxo6IUMck=",
+        "owner": "surakin",
+        "repo": "tesseract",
+        "rev": "e42ce52df30a0c23c60b5b62beda9ae38a0a6a80",
+        "type": "github"
+      },
+      "original": {
+        "owner": "surakin",
+        "ref": "v0.9.11",
+        "repo": "tesseract",
         "type": "github"
       }
     },
