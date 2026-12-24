@@ -138,6 +138,17 @@ def herdr_release_latest(product: str):
     return fetch
 
 
+def abkit_latest() -> str:
+    # Downloads are filed under the build's id, so the pin carries it too. The
+    # GitHub repository publishes no releases.
+    request = urllib.request.Request(
+        "https://build.stencil.so/api/products/abkit/latest/linux-x86_64?channel=stable",
+        headers={"User-Agent": "tomkoreny-home-ci"},
+    )
+    build = json.loads(urllib.request.urlopen(request, timeout=60).read())["build"]
+    return f"{build['id']}/abkit-{build['version']}"
+
+
 def flake_tag(repo: str, prefix: str = "v") -> str:
     return rf'url = "github:{re.escape(repo)}/{prefix}([^"]+)"'
 
@@ -215,6 +226,22 @@ PINS = [
         {"modules/home/tern/package.nix": [
             Source("-linux-x86_64.tar.gz", "https://github.com/stencil-hq/tern/releases/download/v{version}/Tern-{version}-linux-x86_64.tar.gz"),
             Source("-macos-arm64.zip", "https://github.com/stencil-hq/tern/releases/download/v{version}/Tern-{version}-macos-arm64.zip"),
+        ]},
+    ),
+    Pin(
+        "abkit", "auto", abkit_latest,
+        {"modules/home/tern/abkit.nix": r'^  release = "([^"]+)";'},
+        {"modules/home/tern/abkit.nix": [
+            Source("-linux-x64.tar.gz", "https://dl.stencil.so/builds/abkit/{version}-linux-x64.tar.gz"),
+            Source("-darwin-arm64.tar.gz", "https://dl.stencil.so/builds/abkit/{version}-darwin-arm64.tar.gz"),
+        ]},
+    ),
+    Pin(
+        "ovnfs", "auto", github_latest("stencil-hq/ovnfs"),
+        {"modules/home/tern/ovnfs.nix": r'^  version = "([^"]+)";'},
+        {"modules/home/tern/ovnfs.nix": [
+            Source("_linux_amd64.tar.gz", "https://github.com/stencil-hq/ovnfs/releases/download/v{version}/ovnfs_{version}_linux_amd64.tar.gz"),
+            Source("_darwin_arm64.tar.gz", "https://github.com/stencil-hq/ovnfs/releases/download/v{version}/ovnfs_{version}_darwin_arm64.tar.gz"),
         ]},
     ),
     # The herdr-chat mod in chat.nix is pinned to a commit that was read, and

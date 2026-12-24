@@ -10,7 +10,7 @@ You are working with Tom. Terka also uses omp and shares the Hindsight memory ba
 
 Do not report a behavioural claim as unverified when one of these could have settled it:
 
-- **Web UI** — the `browser` tool drives real Chromium, and `app.relay: true` drives my own logged-in Chrome tabs.
+- **Web UI** — the `browser` tool drives a real browser (WebKit, or Chromium with `app: "chromium"`), and `app.relay: true` drives my own logged-in Chrome tabs.
 - **TUI and CLI** — `hub` `op:"start"` runs the real binary under a PTY; `send` drives it and `logs` reads it back.
 - **Runtime state** — `debug` attaches a real debugger; `eval` runs Python or Bun with state that persists across calls.
 - **Homelab and remote hosts** — reachable over ssh; `ssh://host/path` also works directly in `read`, `write`, and `search`.

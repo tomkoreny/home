@@ -46,6 +46,7 @@ in
   packages = [
     tom.programs.omp.package
     flake.inputs.herdr.packages.${system}.default
+    tom.tomkoreny.tern.abkitPackage
   ]
   ++ lib.optionals linux [
     tom.xdg.dataFile."Steam/millennium/themes/adwaita-stylix".source
@@ -58,6 +59,7 @@ in
       "herdr-app"
       "herdr-core"
       "tern"
+      "ovnfs"
     ]
     ++ (
       if linux then

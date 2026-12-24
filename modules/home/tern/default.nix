@@ -17,6 +17,10 @@
 # unchanged, linked into ~/Applications/Home Manager Apps. What macOS lets the
 # programs in it use (microphone, local network, folders) is granted to Tern by
 # its signature, once by hand: Set up macOS permissions in Tern's palette.
+#
+# Tern offers to install and update ovnfs and ABKit itself (Settings › General).
+# Both are packaged here instead, for Tern and OMP alike: what Tern or OMP
+# downloads of ABKit does not start on NixOS.
 {
   config,
   lib,
@@ -26,6 +30,7 @@
 let
   cfg = config.tomkoreny.tern;
   tern = pkgs.callPackage ./package.nix { };
+  ovnfs = pkgs.callPackage ./ovnfs.nix { };
   inherit (pkgs.stdenv.hostPlatform) isDarwin isLinux;
   settingsFile =
     if isDarwin then
@@ -51,10 +56,32 @@ let
   );
 in
 {
-  options.tomkoreny.tern.enable = lib.mkEnableOption "the Tern terminal and its remote service for the phone";
+  options.tomkoreny.tern = {
+    enable = lib.mkEnableOption "the Tern terminal and its remote service for the phone";
+
+    abkitPackage = lib.mkOption {
+      type = lib.types.package;
+      default = pkgs.callPackage ./abkit.nix { };
+      defaultText = lib.literalExpression "pkgs.callPackage ./abkit.nix { }";
+      description = "The web engine linked at ~/.o2/lib/abkit, for Tern and OMP.";
+    };
+  };
 
   config = lib.mkIf cfg.enable {
-    home.packages = [ tern ];
+    # OMP tells its agents to use ovnfs checkouts instead of git worktrees as
+    # soon as it finds the command. After an update, `ovnfs restart` moves a
+    # running daemon to the new version.
+    home.packages = [
+      tern
+      ovnfs
+    ];
+
+    # Where both Tern and OMP look for the engine. Forced, because OMP may have
+    # left a link to its own download there.
+    home.file.".o2/lib/abkit" = {
+      source = "${cfg.abkitPackage}/versions/${cfg.abkitPackage.version}";
+      force = true;
+    };
 
     home.activation.ternSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       ternSettings=${lib.escapeShellArg settingsFile}
