@@ -139,17 +139,7 @@ let
       TERM="''${TERM:-xterm-256color}" COLORTERM="''${COLORTERM:-truecolor}" \
       sh -c 'cd /opt/data && exec /opt/hermes/.venv/bin/hermes --tui "$@"' hermes "$@"
   '';
-  mergeJson = pkgs.writeShellScript "herdr-app-merge-json" ''
-    # Merges the JSON in $2 into the JSON file $1 (created when missing), keeping
-    # every other key. A file jq can't read is left alone, with a warning.
-    set -uo pipefail
-    current=$(cat "$1" 2>/dev/null || echo '{}')
-    if merged=$(${lib.getExe pkgs.jq} --argjson owned "$2" '. * $owned' <<< "$current"); then
-      printf '%s\n' "$merged" > "$1.tmp" && mv "$1.tmp" "$1"
-    else
-      echo "herdr-app: $1 is not JSON; left as it is" >&2
-    fi
-  '';
+  mergeJson = import ../../../lib/merge-json.nix { inherit lib pkgs; };
 in
 {
   options.tomkoreny.herdr-app = {

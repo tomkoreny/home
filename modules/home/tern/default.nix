@@ -23,12 +23,16 @@
 # downloads of ABKit does not start on NixOS.
 {
   config,
+  inputs,
   lib,
   pkgs,
   ...
 }:
 let
   cfg = config.tomkoreny.tern;
+  common = import ../../../lib/common { };
+  sharedFonts = common.stylix.fonts pkgs inputs;
+  mergeJson = import ../../../lib/merge-json.nix { inherit lib pkgs; };
   tern = pkgs.callPackage ./package.nix { };
   ovnfs = pkgs.callPackage ./ovnfs.nix { };
   inherit (pkgs.stdenv.hostPlatform) isDarwin isLinux;
@@ -39,7 +43,8 @@ let
       "${config.xdg.configHome}/tern/settings.json";
 
   # Written once, when Tern has no settings yet: the app owns the file and
-  # keeps in it only what differs from its defaults.
+  # keeps in it only what differs from its defaults. ownedSettings are the
+  # exception.
   seedSettings = pkgs.writeText "tern-settings.json" (
     builtins.toJSON {
       tabs = "Vertical";
@@ -54,6 +59,15 @@ let
       };
     }
   );
+
+  # Merged into the settings on every activation, so a font picked in Tern lasts
+  # until the next one. A running Tern takes them with Reload settings in its
+  # palette. Sizes stay the app's, whose shortcuts for them save there too.
+  ownedSettings = {
+    font_family = sharedFonts.monospace.name;
+    code_font = sharedFonts.monospace.name;
+    ui_font = sharedFonts.sansSerif.name;
+  };
 in
 {
   options.tomkoreny.tern = {
@@ -88,6 +102,7 @@ in
       if [[ ! -e "$ternSettings" ]]; then
         run install -D -m 644 ${seedSettings} "$ternSettings"
       fi
+      run ${mergeJson} "$ternSettings" ${lib.escapeShellArg (builtins.toJSON ownedSettings)}
     '';
 
     home.activation.ternLaunchServices = lib.mkIf isDarwin (

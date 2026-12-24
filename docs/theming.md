@@ -92,6 +92,12 @@ therefore uses `JetBrainsMono Nerd Font Mono`, the generated `stylix` terminal
 palette, and the shared terminal font size. Stylix scales the macOS size by 4/3
 to account for Ghostty's 72 DPI macOS baseline versus 96 DPI on Linux.
 
+Tern draws its terminal and code in the shared monospace font and its interface
+in the shared sans-serif one. `modules/home/tern/default.nix` merges those three
+keys into Tern's own `settings.json` on every activation, so a family picked in
+Tern reverts then. A running Tern takes a change with **Reload settings** in its
+palette. Font sizes are not managed: they are set in Tern, in pixels.
+
 Chromium does not expose a managed policy for default font families, and Stylix
 has no Helium target. Browser chrome therefore continues to use the operating
 system UI font (SF Pro on macOS); the generated style controls website content.
