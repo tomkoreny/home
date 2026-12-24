@@ -83,8 +83,9 @@ in
 
   config = lib.mkIf cfg.enable {
     # OMP tells its agents to use ovnfs checkouts instead of git worktrees as
-    # soon as it finds the command. After an update, `ovnfs restart` moves a
-    # running daemon to the new version.
+    # soon as it finds the command. After an update, a running daemon stays on
+    # the old version until `ovnfs restart` (macOS) or
+    # `systemctl --user restart ovnfs` (Linux).
     home.packages = [
       tern
       ovnfs
@@ -112,6 +113,32 @@ in
         app = "Tern.app";
       }
     );
+
+    # On macOS the first ovnfs command starts the daemon. Under OMP on Linux it
+    # often cannot: OMP follows the files a command changes with a seccomp
+    # filter, under which setuid programs have no privileges, so in a script
+    # `fusermount3` may not mount ~/checkouts. A daemon that is already running
+    # needs no mount, and does not end with the session that started it.
+    systemd.user.services.ovnfs = lib.mkIf isLinux {
+      Unit = {
+        Description = "ovnfs checkouts in ~/checkouts";
+        # A restart takes the checkouts away from the agents working in them.
+        X-SwitchMethod = "keep-old";
+      };
+      Service = {
+        Type = "exec";
+        ExecStart = "${lib.getExe ovnfs} serve --idle-exit 0";
+        # Refused while a checkout is in use; the SIGTERM that follows forces it.
+        ExecStop = "-${lib.getExe ovnfs} stop";
+        Environment = [
+          "PATH=${config.home.profileDirectory}/bin:/run/wrappers/bin:/run/current-system/sw/bin"
+        ];
+        Restart = "on-failure";
+        RestartSec = 2;
+        TimeoutStopSec = 10;
+      };
+      Install.WantedBy = [ "default.target" ];
+    };
 
     # Upstream's unit (app/tern/dist/tern-remote-user.service) under the name
     # `tern remote install --user` gives it, which is how Tern sees that remote
