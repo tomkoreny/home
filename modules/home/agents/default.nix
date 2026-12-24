@@ -304,7 +304,12 @@ in
       # where ABKit falls short) so nothing opens on screen. Relay into Helium
       # (`app.relay: true`) is reserved for tasks that need the user's logged-in
       # session; see agent/RULES.md.
-      browser.headless = true;
+      browser = {
+        headless = true;
+        # Otherwise OMP in a Tern pane opens its pages over that pane, whatever
+        # `headless` says. `app: "tern"` still does, when asked for.
+        tern = false;
+      };
       # Opt-in tools. `generate_image` runs on the `image` model role;
       # `computer` is the host-desktop Eval prelude (screenshots, input,
       # AT-SPI); `github` wraps the `gh` CLI, which must be on PATH.
