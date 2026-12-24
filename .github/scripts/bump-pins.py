@@ -207,6 +207,17 @@ PINS = [
             Source("-arm64.dmg", "https://github.com/surakin/tesseract/releases/download/v{version}/Tesseract-{version}-arm64.dmg"),
         ]},
     ),
+    # The Linux build recolours the cards in messages
+    # (modules/home/penguin-mail/default.nix). A release that changes their
+    # palette fails to build, and the bump is reverted.
+    Pin(
+        "penguin-mail", "auto", github_latest("c9dev/penguin-mail"),
+        {"modules/home/penguin-mail/default.nix": r'^  version = "([^"]+)";',
+         "flake.nix": flake_tag("c9dev/penguin-mail")},
+        {"modules/home/penguin-mail/default.nix": [
+            Source("-macos-arm64-unsigned.zip", "https://github.com/c9dev/penguin-mail/releases/download/v{version}/penguin-mail-{version}-macos-arm64-unsigned.zip"),
+        ]},
+    ),
     Pin(
         "mtplx", "same-major", github_latest("youssofal/MTPLX"),
         {"modules/home/mtplx/package.nix": r'^  version = "([^"]+)";'},

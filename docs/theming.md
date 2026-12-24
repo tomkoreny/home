@@ -295,6 +295,28 @@ Element X on iOS and Android has no theming surface at all: both ship a fixed
 Compound palette and expose only a light/dark/system switch, so there is nothing
 for this repo to configure.
 
+## Penguin Mail
+
+`modules/home/penguin-mail/default.nix` generates one of the app's theme files,
+**Catppuccin Mocha (Stylix)**, on `common.stylix.background` with
+`common.stylix.accent`. It lands in `~/.config/penguin-mail/themes` on Linux and
+on macOS.
+
+The app is dark-only on both. Stylix writes its dark colours to
+`~/.config/gtk-4.0/gtk.css`, and in light mode they would land on the app's light
+surfaces, light text on a light list.
+
+The app rewrites its `settings.toml` itself, so activation merges only the colour
+scheme, the dark theme and its accent switch into it. A different choice made in
+**Preferences -> Appearance** reverts at the next activation, and a running app
+keeps the old one until it is quit and opened again.
+
+A theme sets seven colours. What it does not reach keeps the app's own colours:
+avatars, flags and calendar events. The booking and sign-in code cards inside
+messages have a hard-coded palette too. The Linux build points it at the theme;
+the Mac runs upstream's prebuilt app, where those cards stay grey with orange
+buttons.
+
 ## Lemmy
 
 `lemmy.tomkoreny.com` is self-hosted, so it is themed on the server instead of

@@ -1468,6 +1468,23 @@
         "type": "github"
       }
     },
+    "penguin-mail-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798043172,
+        "narHash": "sha256-h67WX8MmEu8jFScuVwe6ZLiX2uRMU+l9dVYbHO4bhBk=",
+        "owner": "c9dev",
+        "repo": "penguin-mail",
+        "rev": "19b92f43566c894268008ea812634e1cc1281dc5",
+        "type": "github"
+      },
+      "original": {
+        "owner": "c9dev",
+        "ref": "v1.1.3",
+        "repo": "penguin-mail",
+        "type": "github"
+      }
+    },
     "pi2-nvim": {
       "flake": false,
       "locked": {
@@ -1601,6 +1618,7 @@
         "nixpkgs": "nixpkgs_5",
         "nvf": "nvf",
         "omp": "omp",
+        "penguin-mail-src": "penguin-mail-src",
         "pi2-nvim": "pi2-nvim",
         "puma-rails": "puma-rails",
         "python-mpv-jsonipc-src": "python-mpv-jsonipc-src",

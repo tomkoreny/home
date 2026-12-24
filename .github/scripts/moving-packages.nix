@@ -57,6 +57,7 @@ in
       "betterbird"
       "komai"
       "tesseract-matrix"
+      "penguin-mail"
       "herdr-app"
       "herdr-core"
       "tern"

@@ -151,6 +151,7 @@ in
   tomkoreny.komai.enable = true;
   tomkoreny.tesseract.enable = true;
   tomkoreny.flectar-mail.enable = true;
+  tomkoreny.penguin-mail.enable = true;
   tomkoreny.herdr-app.enable = true;
   tomkoreny.tern.enable = true;
   tomkoreny.web-playback.enable = true;

@@ -28,6 +28,10 @@
       url = "github:surakin/tesseract/v0.9.11";
       flake = false;
     };
+    penguin-mail-src = {
+      url = "github:c9dev/penguin-mail/v1.1.3";
+      flake = false;
+    };
     # Hyprland deliberately does NOT follow our nixpkgs: upstream recommends
     # keeping its dependency pins so the Hyprland Cachix cache hits. Both seats
     # use the new Lua configuration API, so they can follow current main.
