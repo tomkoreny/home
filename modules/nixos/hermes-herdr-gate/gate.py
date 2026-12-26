@@ -75,8 +75,9 @@ that herdr-core's CLI gives no way to close:
 
 tern
 
-The same rights as in herdr-core, over Tern's agents here and on the Mac:
-look at every agent, prompt an idle OMP, and manage only what Hermes started.
+Tern's agents here and on the Mac. Tom continues his own threads by voice, so
+unlike in herdr-core Hermes may do there what he would at the keyboard: prompt,
+answer a dialog, press keys. Only closing is kept to what Hermes started.
 Tern's own command line can type into any shell (`run`, `send`), so none of it
 is passed through: the verbs in TERN_ALLOWED are the gate's own, each builds
 the few Tern commands it needs, and each answers in JSON.
@@ -90,15 +91,18 @@ the few Tern commands it needs, and each answers in JSON.
   daemon still tells working from idle, and `read` gives the screen instead.
 - `new --cwd FOLDER -- omp` opens a tab with OMP, alone and by its whole path,
   in the session `--session` names (made when there is none, `Hermes` unless
-  told). Tern leaves the tab Tom looks at where it is.
+  told). Tern leaves the tab Tom looks at where it is. `--read-only` starts it
+  with TERN_READ_ONLY, for background jobs that only investigate.
 - `send` pastes the text and presses Enter once OMP took the paste: pressed
   at once, Enter was lost and the text stayed in the composer (Tern 1.0.3, OMP
   19.8.14). It then looks for the message in the conversation and says whether
   it arrived; `delivered: false` (exit 75) is no proof that it will not. Tern does not show a draft to a script, and a paste goes behind
   one. So a thread Hermes did not start has to be quiet for TERN_QUIET first,
   and when a draft was there all the same, the answer says so (`as_sent`).
-- `keys`, `close`, a prompt of more lines and `send --force` (into a dialog, or
-  mid-turn) are for what Hermes started. Tern has no labels, so the gate notes
+  `--force` skips that wait and the check for an idle OMP: it types into a
+  dialog, or mid-turn.
+- `keys` and `send` type only where OMP is the program in front, in any thread.
+- `close` is for what Hermes started. Tern has no labels, so the gate notes
   the block in tern.json beside the log, and the first conversation OMP opens
   there. A block that shows another one since is Tom's.
 
@@ -182,8 +186,8 @@ TERN_ALLOWED = {
     "screen": ("screen AGENT", {}, 1, 1),
     "wait": ("wait [--timeout SECONDS] AGENT", {"--timeout": True}, 1, 1),
     "new": (
-        "new --cwd FOLDER [--name NAME] [--session SESSION] -- omp",
-        {"--cwd": True, "--name": True, "--session": True},
+        "new --cwd FOLDER [--name NAME] [--session SESSION] [--read-only] -- omp",
+        {"--cwd": True, "--name": True, "--session": True, "--read-only": False},
         1,
         None,
     ),
@@ -191,7 +195,10 @@ TERN_ALLOWED = {
     "keys": ("keys AGENT KEY...", {}, 2, None),
     "close": ("close AGENT", {}, 1, 1),
 }
-TERN_OWN = ("keys", "close")
+TERN_OWN = ("close",)
+# All the tools of an OMP started with `--read-only`: no shell, no edit or write
+# tool, no subagents; `--no-tools` keeps MCP servers and extensions out as well.
+TERN_READ_ONLY = ("--no-tools", "--tools=read,glob,grep,web_search,todo")
 # Where Tern runs: the ssh alias (None: here) and the profile with its programs.
 TERN_MACHINES = {"nixos": (None, PROFILE), "macos": ("macos-ygg", "/etc/profiles/per-user/tom")}
 TERN_QUIET = 10  # seconds without output before a thread of Tom's takes a prompt
@@ -603,12 +610,10 @@ def owned(machine, change=None):
         return mine
 
 
-def tern_text(text, own, argv):
-    """What may be typed: no terminal controls, and for a thread of Tom's one plain line."""
+def tern_text(text, argv):
+    """What may be typed: anything but terminal controls."""
     if not text.strip() or re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", text):
         deny("expected text without control characters", argv)
-    if not own and ("\n" in text or "\t" in text or text.lstrip().startswith(("/", "!"))):
-        deny("expected a plain OMP prompt", argv)
 
 
 def tern_new(tern, options, words):
@@ -636,6 +641,8 @@ def tern_new(tern, options, words):
         deny("an agent is already called %s" % name, argv)
     log_call(argv)
     launch = ["--cwd=" + places[1], "--json", "--", tern.omp]
+    if "--read-only" in options:
+        launch += TERN_READ_ONLY
     at = [(key, s["id"]) for key, w in windows.items() for s in w["sessions"] if s["name"] == session]
     if at:
         made = tern.ask("new", "tab", str(at[0][1]), "--window=" + at[0][0], *launch)
@@ -658,12 +665,10 @@ def tern_new(tern, options, words):
 def tern_send(tern, agent, text, force):
     """Paste, Enter, and a look whether the message arrived."""
     argv, own = tern.argv, agent["started_by_hermes"]
-    tern_text(text, own, argv)
-    if force and not own:
-        deny("forced or mid-turn input requires an agent Hermes started", argv)
+    tern_text(text, argv)
     if not force and agent["state"] != "idle":
         deny("an idle OMP is required, this one is %s" % agent["state"], argv)
-    if not own and not agent["hibernated"] and agent["quiet_seconds"] < TERN_QUIET:
+    if not force and not own and not agent["hibernated"] and agent["quiet_seconds"] < TERN_QUIET:
         deny("Tom may be typing there: no prompt before %d quiet seconds" % TERN_QUIET, argv)
     block, window = str(agent["id"]), "--window=" + agent["window"]
     if agent["hibernated"]:

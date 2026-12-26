@@ -801,6 +801,8 @@ class TernGate(GateTestCase):
             f"tern new --cwd {WORK} --session 1 -- omp",
             f"tern new --cwd {WORK} --session=--x -- omp",
             f"tern new --cwd {WORK} --keep-open -- omp",
+            f"tern new --cwd {WORK} --read-only=no -- omp",
+            f"tern new --cwd {WORK} --read-only -- omp --tools bash",
             "tern new -- omp",
             "tern new --cwd work -- omp",
         ):
@@ -828,16 +830,17 @@ class TernGate(GateTestCase):
         answer = self.ok("tern read 1")
         self.assertEqual((answer["messages"], answer["text"]), (None, "the screen"))
 
-    def test_toms_omp_takes_a_prompt_and_nothing_else(self):
+    def test_toms_omp_takes_what_he_would_type_and_is_not_closed(self):
         self.assertEqual(
             self.ok("tern send -- 1 '--window=x; $HOME `id`'"),
             {"id": 1, "machine": "nixos", "delivered": True, "state": "idle", "as_sent": True},
         )
         self.assertEqual(self.read()["blocks"]["1"]["said"][-1], "--window=x; $HOME `id`")
         before = self.typed()
-        for text in ("  ", " /clear", "!echo hi", "a\nb", "a\x1b[201~", "a\x03"):
-            self.assertDenied(f"tern send -- 1 {shlex.quote(text)}")
-        for command in ("tern send --force 1 x", "tern keys 1 Enter", "tern close 1", "tern send 2 id", "tern keys 2 Enter"):
+        for text in ("  ", "a\x1b[201~", "a\x03"):
+            for force in ("", "--force "):
+                self.assertDenied(f"tern send {force}-- 1 {shlex.quote(text)}")
+        for command in ("tern close 1", "tern send 2 id", "tern send --force 2 id", "tern keys 2 Enter"):
             self.assertDenied(command)
         for state in ("working", "waiting_input", "exited"):
             self.change("1", state=state)
@@ -845,8 +848,15 @@ class TernGate(GateTestCase):
         self.change("1", state="idle", quiet=3)
         self.assertIn("typing", self.assertDenied("tern send 1 hello"))
         self.change("1", quiet=60, front="vim")
-        self.assertIn("vim", self.assertDenied("tern send 1 hello"))
+        for command in ("tern send 1 hello", "tern send --force 1 hello", "tern keys 1 Enter"):
+            self.assertIn("in front", self.assertDenied(command))
         self.assertEqual(self.typed(), before)
+
+        self.change("1", front="omp")
+        self.assertTrue(self.ok("tern send -- 1 'one\n\ntwo'")["as_sent"])
+        self.change("1", state="waiting_input", quiet=3)
+        self.assertTrue(self.ok("tern send --force 1 yes")["delivered"])
+        self.assertEqual(self.ok("tern keys 1 Down Enter")["keys"], ["Down", "Enter"])
 
     def test_the_answer_tells_what_became_of_a_prompt(self):
         self.write(**{**self.read(), "lost_enters": 1})
@@ -864,6 +874,11 @@ class TernGate(GateTestCase):
         self.assertEqual(self.read()["blocks"][block]["command"], [str(OMP)])
         self.assertIn("already called", self.assertDenied(f"tern new --cwd {WORK} --name fix -- omp"))
         self.assertEqual(self.ok(f"tern new --cwd {WORK} --session Work -- omp")["session"], "Work")
+        limited = self.ok(f"tern new --cwd {WORK} --read-only -- omp")["id"]
+        self.assertEqual(
+            self.read()["blocks"][str(limited)]["command"],
+            [str(OMP), "--no-tools", "--tools=read,glob,grep,web_search,todo"],
+        )
 
         self.assertTrue(self.ok("tern send -- fix 'one\n\ntwo'")["as_sent"])
         self.assertEqual(self.ok("tern keys fix Down Ctrl+c")["keys"], ["Down", "Ctrl+c"])
