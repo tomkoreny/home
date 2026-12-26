@@ -112,6 +112,7 @@ No verb starts Tern: without its session daemon the answer is
 """
 
 import fcntl
+import html.parser
 import json
 import os
 import re
@@ -542,7 +543,10 @@ class Tern:
         return self.ask("capture", str(agent["id"]), "--surfaces", *flags, "--window=" + agent["window"]).rstrip()
 
     def question(self, agent):
-        """The questions of OMP's open `ask`, with their options: Tern's own text leaves the options out."""
+        """The questions of OMP's open `ask`, with their options: Tern's own text leaves the options out.
+
+        OMP asks with one HTML form (`html`), and before 19 did with a list (`questions`).
+        """
         if agent["state"] != "waiting_input" or not (agent["conversation"] or "").endswith(".jsonl"):
             return None
         done = self.run("tail", "-c", "300000", "--", agent["conversation"])
@@ -554,7 +558,9 @@ class Tern:
                 continue  # cut off by tail, or no object
             for part in message.get("content") if isinstance(message.get("content"), list) else ():
                 if isinstance(part, dict) and part.get("type") == "toolCall" and part.get("name") == "ask":
-                    asked[part.get("id")] = (part.get("arguments") or {}).get("questions")
+                    asks = part.get("arguments") or {}
+                    form = asks.get("html")
+                    asked[part.get("id")] = AskForm(form).questions if isinstance(form, str) else asks.get("questions")
             asked.pop(message.get("toolCallId"), None)
         return list(asked.values())[-1] if asked else None
 
@@ -588,6 +594,107 @@ class Tern:
             if answer or time.monotonic() >= deadline:
                 return answer
             time.sleep(pause)
+
+
+class AskForm(html.parser.HTMLParser):
+    """The form of OMP's `ask` as `questions`: each with its text and, to choose from, its options.
+
+    The controls of one name are one question. Its text is what the form says
+    since the question before, then the legend or the control's own label.
+    """
+
+    LINES = ("br", "div", "h1", "h2", "h3", "h4", "li", "p", "pre", "tr")
+
+    def __init__(self, form):
+        super().__init__()
+        self.questions, self.named = [], {}
+        self.said, self.legend = [], ""
+        self.sinks = [self.said]  # the last one takes the text
+        self.labelled = None  # the controls in the open <label>
+        self.select, self.deck = None, ("yes", "no")
+        self.feed(form)
+        self.close()
+        rest = self.words(self.said)
+        if rest and self.questions:
+            self.questions[-1]["question"] += "\n" + rest
+        elif rest:
+            self.questions.append({"question": rest, "options": []})
+
+    @staticmethod
+    def words(parts):
+        lines = [" ".join(line.split()) for line in "".join(parts).split("\n")]
+        return "\n".join(line for line in lines if line)
+
+    def asks(self, name):
+        """The question of this control name, begun when it is new."""
+        if name not in self.named:
+            text = [t for t in (self.words(self.said), self.legend) if t]
+            self.said.clear()
+            self.legend = ""
+            self.named[name] = {"question": "\n".join(text), "options": []}
+            self.questions.append(self.named[name])
+        return self.named[name]
+
+    def option(self, name, label, chosen):
+        self.asks(name)["options"].append({"label": label, **({"recommended": True} if chosen else {})})
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        name = attrs.get("name") or ""
+        if tag in self.LINES:
+            self.sinks[-1].append("\n")
+        elif tag == "img":
+            self.sinks[-1].append(attrs.get("alt") or "")
+        elif tag == "booldeck":
+            self.deck = (attrs.get("yes") or "yes", attrs.get("no") or "no")
+        elif tag in ("input", "select", "textarea"):
+            kind = attrs.get("type") if tag == "input" else tag
+            if kind == "hidden":
+                return
+            choice = kind in ("radio", "checkbox")
+            self.asks(name)
+            if self.labelled is not None:
+                self.labelled.append((name, choice, "checked" in attrs))
+            elif choice:
+                self.option(name, attrs.get("value") or "", "checked" in attrs)
+            if tag == "select":
+                self.select = name
+        if tag in ("legend", "label", "option", "card", "textarea"):
+            self.sinks.append([])
+            if tag == "label":
+                self.labelled = []
+            elif tag == "option":
+                self.chosen = "selected" in attrs
+            elif tag == "card":
+                self.card = name
+
+    def handle_endtag(self, tag):
+        if tag == "fieldset":
+            self.legend = ""
+        if tag not in ("legend", "label", "option", "card", "textarea") or len(self.sinks) < 2:
+            return
+        text = self.words(self.sinks.pop())
+        if tag == "legend":
+            self.legend = text
+        elif tag == "label":
+            for name, choice, chosen in self.labelled or ():
+                if choice:
+                    self.option(name, text, chosen)
+                elif text:
+                    asked = self.asks(name)
+                    asked["question"] = "\n".join(t for t in (asked["question"], text) if t)
+            if not self.labelled:
+                self.said.append("\n" + text + "\n")
+            self.labelled = None
+        elif tag == "option" and self.select is not None:
+            self.option(self.select, text, self.chosen)
+        elif tag == "card":
+            self.asks(self.card)["question"] += ("\n" if self.asks(self.card)["question"] else "") + text
+            for answer in self.deck:
+                self.option(self.card, answer, False)
+
+    def handle_data(self, data):
+        self.sinks[-1].append(re.sub(r"\s", " ", data))
 
 
 def owned(machine, change=None):

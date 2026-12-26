@@ -890,6 +890,61 @@ class TernGate(GateTestCase):
         self.ok("tern close fix")
         self.assertNotIn(block, self.read()["blocks"])
 
+    def asked(self, **arguments):
+        """The question the gate tells while OMP waits for an answer to this `ask`."""
+        call = {"type": "toolCall", "id": "t2", "name": "ask", "arguments": arguments}
+        lines = [
+            {"type": "message", "message": {"role": "assistant", "content": [{**call, "id": "t1", "arguments": {"html": "<p>old</p>"}}]}},
+            {"type": "message", "message": {"role": "toolResult", "toolCallId": "t1", "content": []}},
+            {"type": "message", "message": {"role": "assistant", "content": [call]}},
+        ]
+        (ROOT / "ask.jsonl").write_text("cut off\n" + "".join(json.dumps(line) + "\n" for line in lines))
+        self.change("1", state="waiting_input", file=str(ROOT / "ask.jsonl"))
+        return self.ok("tern get 1")["question"]
+
+    def test_an_open_question_is_told_with_its_options(self):
+        plain = [{"question": "Která barva?", "options": [{"label": "Modrá"}, {"label": "Zelená"}]}]
+        # As OMP 19.8.14 wrote it.
+        form = (
+            '<form><fieldset><legend>Která barva?</legend><label><input type="radio" name="barva" value="Modrá"> Modrá</label>'
+            '<label><input type="radio" name="barva" value="Zelená"> Zelená</label></fieldset></form>'
+        )
+        self.assertEqual(self.asked(i="Asking", html=form), plain)
+        self.assertEqual(self.asked(questions=plain), plain, "the list of older versions")
+        self.assertEqual(self.ok("tern wait --timeout 1 1")["question"], plain)
+        self.change("1", state="idle")
+        self.assertIsNone(self.ok("tern get 1")["question"])
+
+    def test_a_form_of_several_questions(self):
+        form = """<form>
+          <h2>Deploy</h2><p>Two files &amp; one
+          service change.</p>
+          <fieldset><legend>When?</legend>
+            <label><input type="radio" name="when" value="now" checked> Now</label>
+            <label><input type="radio" name="when" value="night"> At <b>night</b></label></fieldset>
+          <p>Where?</p>
+          <label><input type="checkbox" name="where" value="n">NixOS</label><label><input type="checkbox" name="where" value="m">Mac</label>
+          <label>Channel <select name="ch"><option>stable</option><option selected>beta</option></select></label>
+          <label>Note <textarea name="note">draft</textarea></label>
+          <input type="hidden" name="h" value="1">
+          <p>Thanks</p></form>"""
+        self.assertEqual(
+            self.asked(html=form),
+            [
+                {
+                    "question": "Deploy\nTwo files & one service change.\nWhen?",
+                    "options": [{"label": "Now", "recommended": True}, {"label": "At night"}],
+                },
+                {"question": "Where?", "options": [{"label": "NixOS"}, {"label": "Mac"}]},
+                {"question": "Channel", "options": [{"label": "stable"}, {"label": "beta", "recommended": True}]},
+                {"question": "Note\nThanks", "options": []},
+            ],
+        )
+        deck = '<form><p>Fix?</p><booldeck yes="Fix" no="Ignore"><card name="a"><p>N+1</p></card><card name="b"><p>Lag</p></card></booldeck></form>'
+        options = [{"label": "Fix"}, {"label": "Ignore"}]
+        self.assertEqual(self.asked(html=deck), [{"question": "Fix?\nN+1", "options": options}, {"question": "Lag", "options": options}])
+        self.assertEqual(self.asked(html="<form></label></option><p>Only text"), [{"question": "Only text", "options": []}])
+
     def test_a_block_with_another_conversation_is_toms(self):
         block = str(self.ok(f"tern new --cwd {WORK} --name fix -- omp")["id"])
         self.change(block, file="/s/other.jsonl")
