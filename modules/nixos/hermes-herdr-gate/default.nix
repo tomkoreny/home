@@ -9,7 +9,10 @@
 # with `herdr-core` or `hc` goes to herdr-core instead, the server the Herdr
 # app's terminals run in (modules/home/herdr-app), under a second allowlist:
 # Hermes may prompt existing local OMP threads and manage sessions it starts.
-# See gate.py for both lists. The car's gate (car_gate.py) speaks only
+# `tern` is Tern (modules/home/tern) with the gate's own verbs and the same
+# rights, on this machine and, with `--on macos`, on the Mac over the macos-ygg
+# ssh alias of this account: the Mac holds no key of Hermes'.
+# See gate.py for the lists. The car's gate (car_gate.py) speaks only
 # herdr-core, and allows five requests: list the agents, read one's screen,
 # send one a line, mark one seen, and start OMP in an existing space of the
 # Herdr app, on the machine and in the folder of that space's agents; no
@@ -47,18 +50,34 @@ let
   # machine, and the word `omp` on the others.
   omp = lib.getExe config.home-manager.users.${cfg.user}.programs.omp.package;
 
-  # gate.py with the programs it may run filled in.
-  gateSource = builtins.replaceStrings [ "@herdr@" "@herdr_core@" "@omp@" ] [ herdr herdrCore omp ] (
-    builtins.readFile ./gate.py
-  );
+  # gate.py with the programs it may run filled in. Tern and the OMP it starts
+  # come from the user's profile, so they are the running Tern's version.
+  gateSource =
+    builtins.replaceStrings
+      [ "@herdr@" "@herdr_core@" "@omp@" "@ssh@" "@profile@" ]
+      [
+        herdr
+        herdrCore
+        omp
+        (lib.getExe' pkgs.openssh "ssh")
+        config.home-manager.users.${cfg.user}.home.profileDirectory
+      ]
+      (builtins.readFile ./gate.py);
 
   gate = pkgs.writers.writePython3Bin "herdr-hermes-gate" {
     flakeIgnore = [ "E501" ];
   } gateSource;
 
-  carGate = pkgs.writers.writePython3Bin "herdr-car-gate" {
-    flakeIgnore = [ "E501" ];
-  } (builtins.replaceStrings [ "@herdr_core@" "@omp@" ] [ herdrCore omp ] (builtins.readFile ./car_gate.py));
+  carGate =
+    pkgs.writers.writePython3Bin "herdr-car-gate"
+      {
+        flakeIgnore = [ "E501" ];
+      }
+      (
+        builtins.replaceStrings [ "@herdr_core@" "@omp@" ] [ herdrCore omp ] (
+          builtins.readFile ./car_gate.py
+        )
+      );
 in
 {
   options.tomkoreny.nixos.hermes-herdr-gate = {

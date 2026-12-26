@@ -6,8 +6,9 @@ handed to a shell), checked against an allowlist and executed directly.
 Every call is appended to a JSON-lines audit log.
 
 The first word picks the program, and each has its own allowlist:
-`herdr-core` or `hc` is the server the Herdr app's terminals run in, anything
-else is the older herdr, with or without `herdr` in front.
+`herdr-core` or `hc` is the server the Herdr app's terminals run in, `tern` is
+Tern (modules/home/tern), anything else is the older herdr, with or without
+`herdr` in front.
 
 herdr
 
@@ -71,8 +72,42 @@ that herdr-core's CLI gives no way to close:
   herdr-core holds a `send` while a person has an unfinished draft in the
   terminal (60 seconds unless configured), so the text can arrive after OMP
   has put something else in front.
+
+tern
+
+The same rights as in herdr-core, over Tern's agents here and on the Mac:
+look at every agent, prompt an idle OMP, and manage only what Hermes started.
+Tern's own command line can type into any shell (`run`, `send`), so none of it
+is passed through: the verbs in TERN_ALLOWED are the gate's own, each builds
+the few Tern commands it needs, and each answers in JSON.
+
+- `--on macos` asks Tern on the Mac, over the `macos-ygg` ssh alias this
+  account already has. The Mac needs no key of Hermes' and Hermes gets no
+  shell there: the gate checks here and sends only commands it built itself.
+- `agents`, `get`, `read`, `screen`, `wait`: agents alone, as Tern defines
+  them. A plain shell is neither listed nor read. What an agent waits for and
+  what it said is known to Tern's window; with every window closed the session
+  daemon still tells working from idle, and `read` gives the screen instead.
+- `new --cwd FOLDER -- omp` opens a tab with OMP, alone and by its whole path,
+  in the session `--session` names (made when there is none, `Hermes` unless
+  told). Tern leaves the tab Tom looks at where it is.
+- `send` pastes the text and presses Enter once OMP took the paste: pressed
+  at once, Enter was lost and the text stayed in the composer (Tern 1.0.3, OMP
+  19.8.14). It then looks for the message in the conversation and says whether
+  it arrived; `delivered: false` (exit 75) is no proof that it will not. Tern does not show a draft to a script, and a paste goes behind
+  one. So a thread Hermes did not start has to be quiet for TERN_QUIET first,
+  and when a draft was there all the same, the answer says so (`as_sent`).
+- `keys`, `close`, a prompt of more lines and `send --force` (into a dialog, or
+  mid-turn) are for what Hermes started. Tern has no labels, so the gate notes
+  the block in tern.json beside the log, and the first conversation OMP opens
+  there. A block that shows another one since is Tom's.
+
+No verb starts Tern: without its session daemon the answer is
+`tern_not_running`, and `tern_unreachable` when the Mac does not answer
+(exit 69, both).
 """
 
+import fcntl
 import json
 import os
 import re
@@ -85,6 +120,10 @@ import time
 HERDR = "@herdr@"
 HERDR_CORE = "@herdr_core@"
 OMP = "@omp@"
+SSH = "@ssh@"
+# The profile's links, not store paths: Tern keeps the command of a tab and
+# runs it again after a reboot, when the old store path may be gone.
+PROFILE = "@profile@"
 
 ALLOWED = {
     "agent": {"list", "get", "read", "prompt", "send-keys", "wait", "start", "rename"},
@@ -132,6 +171,35 @@ OWN_LABEL = "--label=%s=%s" % (OWN_KEY, OWN_VALUE)
 TERMINAL = re.compile(r"[a-z0-9][a-z0-9._-]{0,31}")
 SPACE_LABEL = re.compile(r"herdr\.space=[A-Za-z0-9]{1,64}")
 CORE_NOT_RUNNING = 69  # sysexits' EX_UNAVAILABLE
+
+# Tern, per verb: how Hermes writes it, its flags and its number of words, as
+# in CORE_ALLOWED. `--on` and `--json` go with every verb.
+TERN_ALLOWED = {
+    "status": ("status", {}, 0, 0),
+    "agents": ("agents", {}, 0, 0),
+    "get": ("get AGENT", {}, 1, 1),
+    "read": ("read [--last N] AGENT", {"--last": True}, 1, 1),
+    "screen": ("screen AGENT", {}, 1, 1),
+    "wait": ("wait [--timeout SECONDS] AGENT", {"--timeout": True}, 1, 1),
+    "new": (
+        "new --cwd FOLDER [--name NAME] [--session SESSION] -- omp",
+        {"--cwd": True, "--name": True, "--session": True},
+        1,
+        None,
+    ),
+    "send": ("send [--force] -- AGENT TEXT", {"--force": False}, 2, 2),
+    "keys": ("keys AGENT KEY...", {}, 2, None),
+    "close": ("close AGENT", {}, 1, 1),
+}
+TERN_OWN = ("keys", "close")
+# Where Tern runs: the ssh alias (None: here) and the profile with its programs.
+TERN_MACHINES = {"nixos": (None, PROFILE), "macos": ("macos-ygg", "/etc/profiles/per-user/tom")}
+TERN_QUIET = 10  # seconds without output before a thread of Tom's takes a prompt
+TERN_BLOCK = re.compile(r"[0-9]{1,20}")
+TERN_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9+]{0,31}")
+TERN_SESSION = re.compile(r"[^\W_][\w .-]{0,39}")
+TERN_UNAVAILABLE = 69  # sysexits' EX_UNAVAILABLE
+TERN_UNCONFIRMED = 75  # sysexits' EX_TEMPFAIL
 
 LOG_DIR = os.path.join(os.path.expanduser("~"), ".local", "state", "herdr-hermes-gate")
 
@@ -342,6 +410,376 @@ def core(argv):
     os.execve(HERDR_CORE, command, env)
 
 
+class Tern:
+    """Tern on one machine, asked with commands the gate builds."""
+
+    def __init__(self, machine, argv):
+        self.machine = machine
+        self.host, profile = TERN_MACHINES[machine]
+        self.program = os.path.join(profile, "bin", "tern")
+        self.omp = os.path.join(profile, "bin", "omp")
+        self.argv = argv
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("TERN_")}
+        self.env.setdefault("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid())
+
+    def unavailable(self, code, reason):
+        log({"ts": time.time(), "client": client(), "unavailable": reason, "argv": self.argv})
+        print(json.dumps({"error": {"code": code, "message": reason}}), file=sys.stderr)
+        sys.exit(TERN_UNAVAILABLE)
+
+    def run(self, *command, timeout=30):
+        """Run a command on the machine: never through a shell here, each word quoted for the one there."""
+        if self.host:
+            # A connection of its own: a shared one stays open behind the
+            # gate and keeps Hermes' ssh waiting.
+            options = ["BatchMode=yes", "ConnectTimeout=10", "ControlMaster=no", "ControlPath=none"]
+            command = [SSH, *[word for o in options for word in ("-o", o)], "--", self.host, shlex.join(command)]
+        try:
+            done = subprocess.run(
+                command, capture_output=True, text=True, errors="replace", env=self.env, stdin=subprocess.DEVNULL, timeout=timeout
+            )
+        except subprocess.TimeoutExpired:
+            self.unavailable("tern_unreachable", "no answer from %s in %d s" % (self.machine, timeout))
+        if self.host and done.returncode == 255:
+            self.unavailable("tern_unreachable", "cannot reach %s: %s" % (self.machine, done.stderr.strip()[-300:]))
+        return done
+
+    def tern(self, *command, timeout=30):
+        return self.run(self.program, *command, timeout=timeout)
+
+    def ask(self, *command, timeout=30):
+        """What Tern answers. When it refuses, its own error and exit code go to Hermes."""
+        done = self.tern(*command, timeout=timeout)
+        if done.returncode != 0:
+            if "no Tern is running" in done.stderr:
+                self.unavailable("tern_not_running", "Tern is not running on %s, and Hermes may not start it" % self.machine)
+            sys.stderr.write(done.stderr)
+            sys.exit(done.returncode)
+        return done.stdout
+
+    def windows(self):
+        """Tern's state per window key. The first window's key is empty; a closed one keeps its sessions."""
+        first = json.loads(self.ask("inspect", "--json"))
+        keys = {c["window"] for c in first["clients"] if c.get("window") and c.get("kind") == "window"}
+        return {"": first, **{key: json.loads(self.ask("inspect", "--json", "--window=" + key)) for key in sorted(keys)}}
+
+    def agents(self):
+        """Every agent of this machine. Those a window shows from another machine are left to that machine."""
+        windows = self.windows()
+        listed = self.tern("agents", "--all-windows", "--json")
+        # A window that does not answer fails the whole list; the daemon still knows the agents.
+        shown = {r["pane"]: r for r in json.loads(listed.stdout)} if listed.returncode == 0 else {}
+        shown = {pane: r for pane, r in shown.items() if not r.get("host")}
+        own = owned(self.machine)
+        found = []
+        for key, window in windows.items():
+            place = {}
+            for session in window["sessions"]:
+                for tab in session["tabs"]:
+                    for block in tab["blocks"]:
+                        place[block["id"]] = (session["name"], tab["name"])
+            for pane in window["panes"]:
+                row = shown.get(pane["pane"], {})
+                note = own.get(str(pane["pane"]))
+                # A busy window may not answer, and a fresh OMP has no conversation yet: what Hermes started is one.
+                if not (row or note or pane.get("omp_session_file")) or pane["pane"] in [a["id"] for a in found]:
+                    continue
+                session, tab = place.get(pane["pane"], (None, None))
+                conversation = pane.get("omp_session_file")
+                if note and conversation and note["conversation"] is None and pane.get("cwd") == note["cwd"]:
+                    note["conversation"] = conversation
+                    owned(self.machine, lambda notes, block=str(pane["pane"]): notes[block].update(conversation=conversation))
+                mine = note is not None and note["conversation"] == conversation
+                if pane.get("exited") is not None:
+                    state = "exited"
+                else:
+                    state = row.get("state") or ("working" if pane.get("working") else "idle")
+                found.append(
+                    {
+                        "id": pane["pane"],
+                        "machine": self.machine,
+                        "name": note["name"] if mine else None,
+                        "started_by_hermes": mine,
+                        "state": state,
+                        "title": row.get("title") or pane.get("title") or tab,
+                        "session": session,
+                        "tab": tab,
+                        "cwd": pane.get("cwd"),
+                        "program": row.get("program") or "omp",
+                        "model": row.get("model"),
+                        "hibernated": bool(pane.get("hibernated")),
+                        "quiet_seconds": pane.get("quiet_ms", 0) // 1000,
+                        "window_open": bool(row),
+                        "window": key,
+                        "conversation": conversation,
+                        "last_message": row.get("last_message"),
+                    }
+                )
+        return found
+
+    def find(self, target):
+        """The one agent `target` names: its block, or the name Hermes gave it."""
+        found = [a for a in self.agents() if target in (str(a["id"]), a["name"])]
+        if len(found) != 1:
+            deny("not an agent in Tern on %s: %s" % (self.machine, target), self.argv)
+        return found[0]
+
+    def messages(self, agent, last=1000):
+        """The conversation as Tern's window shows it, None when no window can tell."""
+        if not agent["window_open"]:
+            return None
+        done = self.tern("agents", "transcript", str(agent["id"]), "--last=%d" % last, "--json", "--window=" + agent["window"])
+        return json.loads(done.stdout) if done.returncode == 0 else None
+
+    def screen(self, agent, *flags):
+        return self.ask("capture", str(agent["id"]), "--surfaces", *flags, "--window=" + agent["window"]).rstrip()
+
+    def question(self, agent):
+        """The questions of OMP's open `ask`, with their options: Tern's own text leaves the options out."""
+        if agent["state"] != "waiting_input" or not (agent["conversation"] or "").endswith(".jsonl"):
+            return None
+        done = self.run("tail", "-c", "300000", "--", agent["conversation"])
+        asked = {}
+        for line in done.stdout.splitlines():
+            try:
+                message = json.loads(line).get("message") or {}
+            except (ValueError, AttributeError):
+                continue  # cut off by tail, or no object
+            for part in message.get("content") if isinstance(message.get("content"), list) else ():
+                if isinstance(part, dict) and part.get("type") == "toolCall" and part.get("name") == "ask":
+                    asked[part.get("id")] = (part.get("arguments") or {}).get("questions")
+            asked.pop(message.get("toolCallId"), None)
+        return list(asked.values())[-1] if asked else None
+
+    def front(self, agent):
+        """The program in front, as Tern names it."""
+        done = self.tern("process", str(agent["id"]), "--json", "--window=" + agent["window"])
+        return ((json.loads(done.stdout).get("foreground") or {}).get("name")) if done.returncode == 0 else None
+
+    def ready(self, block):
+        """Wait until the OMP in a block takes a prompt; its row, None when it did not get there.
+
+        OMP is up once its composer names the model (`no-model` before that).
+        Without a window nothing tells, so it gets a few seconds.
+        """
+        started = time.monotonic()
+
+        def up():
+            agent = next((a for a in self.agents() if a["id"] == block), None)
+            if not agent or agent["hibernated"]:
+                return None
+            if agent["window_open"]:
+                return agent if agent["model"] not in (None, "no-model") else None
+            return agent if self.front(agent) == "omp" and time.monotonic() - started > 8 else None
+
+        return self.until(up, 40, 1)
+
+    def until(self, check, seconds, pause=0.5):
+        deadline = time.monotonic() + seconds
+        while True:
+            answer = check()
+            if answer or time.monotonic() >= deadline:
+                return answer
+            time.sleep(pause)
+
+
+def owned(machine, change=None):
+    """The blocks Hermes started on a machine, by id; `change` edits them."""
+    os.makedirs(LOG_DIR, mode=0o700, exist_ok=True)
+    path = os.path.join(LOG_DIR, "tern.json")
+    with open(path + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            with open(path) as f:
+                notes = json.load(f)
+        except FileNotFoundError:
+            notes = {}
+        mine = notes.setdefault(machine, {})
+        if change:
+            change(mine)
+            with open(path + ".new", "w") as f:
+                json.dump(notes, f, ensure_ascii=False)
+            os.replace(path + ".new", path)
+        return mine
+
+
+def tern_text(text, own, argv):
+    """What may be typed: no terminal controls, and for a thread of Tom's one plain line."""
+    if not text.strip() or re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", text):
+        deny("expected text without control characters", argv)
+    if not own and ("\n" in text or "\t" in text or text.lstrip().startswith(("/", "!"))):
+        deny("expected a plain OMP prompt", argv)
+
+
+def tern_new(tern, options, words):
+    """Open a tab with OMP and wait until it takes a prompt; its row."""
+    argv = tern.argv
+    if words[0] != "omp":
+        deny("only omp may be started: %s" % words[0][:80], argv)
+    if len(words) > 1:
+        deny("omp takes no arguments here: send its prompt with `tern send`", argv)
+    name, session, cwd = options.get("--name"), options.get("--session", "Hermes"), options.get("--cwd")
+    if name is not None and (not TERMINAL.fullmatch(name) or name.isdigit()):
+        deny("not a name (1-32 of a-z 0-9 - _ ., not a number): %s" % name[:80], argv)
+    if not TERN_SESSION.fullmatch(session) or session.isdigit():
+        deny("not a session name: %s" % session[:80], argv)
+    if cwd is None:
+        deny("usage: tern %s" % TERN_ALLOWED["new"][0], argv)
+    if not os.path.isabs(cwd) or re.search(r"[\x00-\x1f]", cwd):
+        deny("--cwd must be a folder given from /: %s" % cwd[:200], argv)
+    # Resolved where it is, so a link in the home directory cannot lead out of it.
+    places = tern.run("sh", "-c", 'cd "$HOME" && pwd -P && cd -- "$1" && pwd -P', "sh", cwd).stdout.splitlines()
+    if len(places) != 2 or os.path.commonpath(places) != places[0]:
+        deny("--cwd must be an existing folder in the home directory: %s" % cwd[:200], argv)
+    windows = tern.windows()
+    if name and name in [a["name"] for a in tern.agents()]:
+        deny("an agent is already called %s" % name, argv)
+    log_call(argv)
+    launch = ["--cwd=" + places[1], "--json", "--", tern.omp]
+    at = [(key, s["id"]) for key, w in windows.items() for s in w["sessions"] if s["name"] == session]
+    if at:
+        made = tern.ask("new", "tab", str(at[0][1]), "--window=" + at[0][0], *launch)
+    else:
+        made = tern.ask("new", "session", session, *launch)
+    block = json.loads(made)["block"]
+    key = at[0][0] if at else ""
+
+    def row():
+        return next((a for a in tern.agents() if a["id"] == block), None)
+
+    agent = tern.ready(block)
+    if name:
+        tern.tern("rename", str(block), name, "--window=" + key)
+    note = {"name": name, "cwd": places[1], "started": time.time(), "conversation": (agent or {}).get("conversation")}
+    owned(tern.machine, lambda mine: mine.update({str(block): note}))
+    return row() or {"id": block, "machine": tern.machine, "name": name, "state": "unknown"}
+
+
+def tern_send(tern, agent, text, force):
+    """Paste, Enter, and a look whether the message arrived."""
+    argv, own = tern.argv, agent["started_by_hermes"]
+    tern_text(text, own, argv)
+    if force and not own:
+        deny("forced or mid-turn input requires an agent Hermes started", argv)
+    if not force and agent["state"] != "idle":
+        deny("an idle OMP is required, this one is %s" % agent["state"], argv)
+    if not own and not agent["hibernated"] and agent["quiet_seconds"] < TERN_QUIET:
+        deny("Tom may be typing there: no prompt before %d quiet seconds" % TERN_QUIET, argv)
+    block, window = str(agent["id"]), "--window=" + agent["window"]
+    if agent["hibernated"]:
+        tern.ask("wake", block, window)
+        agent = tern.ready(agent["id"]) or tern.find(block)
+    front = tern.front(agent)
+    if front != "omp":
+        deny("omp is not the program in front of %s: %s" % (block, front or "none known"), argv)
+
+    wanted = " ".join(text.split())
+
+    def said():
+        """What the user said there so far; on the screen alone (no window), how often this text stands there."""
+        messages = tern.messages(agent)
+        if messages is None:
+            return [wanted] * " ".join(tern.screen(agent, "--scrollback").split()).count(wanted)
+        return [" ".join(m["text"].split()) for m in messages if m["role"] == "user"]
+
+    before = said()
+    log_call(argv)
+    tern.ask("send", block, "paste", window, "--", text)
+    time.sleep(0.5)
+    tern.ask("send", block, "keys", "Enter", window)
+
+    def arrived():
+        now = said()
+        return now[-1:] if len(now) > len(before) and wanted in now[-1] else None
+
+    message = tern.until(arrived, 5)
+    if not message and not force and tern.find(block)["state"] == "idle":
+        tern.ask("send", block, "keys", "Enter", window)
+        # An OMP that just started takes its first prompt up to half a minute later.
+        message = tern.until(arrived, 8 if before else 45)
+    now = tern.find(block)
+    answer = {"id": agent["id"], "machine": tern.machine, "delivered": bool(message), "state": now["state"]}
+    if message:
+        answer["as_sent"] = message[0] == wanted
+    elif now["state"] == "working":
+        answer["delivered"] = None  # taken up or queued; the conversation does not show it yet
+    print(json.dumps(answer, ensure_ascii=False))
+    sys.exit(TERN_UNCONFIRMED if answer["delivered"] is False else 0)
+
+
+def tern_command(argv):
+    """Check a Tern command, whose first word is `tern`, and carry it out."""
+    if len(argv) < 2 or argv[1] not in TERN_ALLOWED:
+        deny("not allowed: %s" % " ".join(argv[:2])[:80], argv)
+    verb = argv[1]
+    usage, allowed, least, most = TERN_ALLOWED[verb]
+    flags, words = core_words(argv, {**allowed, "--on": True, "--json": False})
+    options = dict(flags)
+    if len(words) < least or (most is not None and len(words) > most):
+        deny("usage: tern %s [--on nixos|macos]" % usage, argv)
+    machine = options.get("--on", "nixos")
+    if machine not in TERN_MACHINES:
+        deny("no such machine: %s" % machine[:80], argv)
+    for flag, most_of in (("--last", 1000), ("--timeout", 3600)):
+        if flag in options and not (re.fullmatch(r"[0-9]{1,4}", options[flag]) and 1 <= int(options[flag]) <= most_of):
+            deny("%s takes a number from 1 to %d" % (flag, most_of), argv)
+    if verb not in ("status", "agents", "new") and not (TERN_BLOCK.fullmatch(words[0]) or TERMINAL.fullmatch(words[0])):
+        deny("not an agent: %s" % words[0][:80], argv)
+    tern = Tern(machine, argv)
+
+    def show(answer):
+        print(json.dumps(answer, ensure_ascii=False))
+
+    if verb == "new":
+        return show(tern_new(tern, options, words))
+    if verb == "status":
+        log_call(argv)
+        version = tern.ask("--version").split()
+        clients = [c for w in tern.windows().values() for c in w["clients"]]
+        windows = {c["window"] for c in clients if c.get("kind") == "window"}
+        return show({"machine": machine, "running": True, "version": version[1], "windows": len(windows)})
+    if verb == "agents":
+        log_call(argv)
+        # The whole message is in `get` and `read`.
+        return show({"agents": [{**a, "last_message": (a["last_message"] or "")[:300] or None} for a in tern.agents()]})
+    agent = tern.find(words[0])
+    if verb in TERN_OWN and not agent["started_by_hermes"]:
+        deny("not an agent Hermes started: %s" % words[0], argv)
+    block, window = str(agent["id"]), "--window=" + agent["window"]
+    if verb == "send":
+        return tern_send(tern, agent, words[1], "--force" in options)
+    if verb == "keys":
+        for key in words[1:]:
+            if not TERN_KEY.fullmatch(key):
+                deny("not a key (Enter, Down, Escape, Ctrl+c, a): %s" % key[:80], argv)
+        if tern.front(agent) != "omp":
+            deny("omp is not the program in front of %s" % block, argv)
+        log_call(argv)
+        tern.ask("send", block, "keys", *words[1:], window)
+        return show({"id": agent["id"], "machine": machine, "keys": words[1:]})
+    log_call(argv)
+    if verb == "get":
+        return show({**agent, "question": tern.question(agent)})
+    if verb == "close":
+        tern.ask("close", block, window)
+        owned(machine, lambda mine: mine.pop(block, None))
+        return show({"id": agent["id"], "machine": machine, "closed": True})
+    if verb == "screen":
+        return show({"id": agent["id"], "machine": machine, "state": agent["state"], "text": tern.screen(agent)})
+    if verb == "read":
+        messages = tern.messages(agent, int(options.get("--last", 20)))
+        answer = {"id": agent["id"], "machine": machine, "state": agent["state"], "messages": messages}
+        if not messages:  # no window tells, or a sleeping agent, whose screen is kept
+            answer["text"] = tern.screen(agent, "--scrollback")
+        return show(answer)
+    # wait
+    seconds = int(options.get("--timeout", 60))
+    ended = tern.until(lambda: next((a for a in [tern.find(block)] if a["state"] != "working"), None), seconds, 3)
+    now = ended or tern.find(block)
+    show({**now, "timed_out": not ended, "question": tern.question(now)})
+    sys.exit(0 if ended else 124)
+
+
 def main():
     raw = os.environ.get("SSH_ORIGINAL_COMMAND", "")
     try:
@@ -350,6 +788,8 @@ def main():
         deny("unparsable command: %s" % e, [raw[:200]])
     if argv[:1] in (["herdr-core"], ["hc"]):
         return core(argv)
+    if argv[:1] == ["tern"]:
+        return tern_command(argv)
     if argv[:1] == ["herdr"]:
         argv = argv[1:]
     if len(argv) < 2:

@@ -2,6 +2,7 @@
 
 A gate runs the way sshd runs it: as a process with the request in
 SSH_ORIGINAL_COMMAND. The old herdr is a stand-in that prints its arguments.
+Tern is one too, which keeps its blocks in a file, and so is the ssh to the Mac.
 herdr-core is the installed one, against a private core with a stand-in
 `omp`, so the commands the gates build are read by the real CLI; those tests
 are skipped where it is not installed. Another machine is a second private
@@ -62,6 +63,84 @@ echo "omp in $(pwd): $*"
 while IFS= read -r line; do echo "got: $line"; done
 """
 
+# Tern as far as the gate asks it: what `tern` 1.0.3 answers, about blocks kept
+# in a file. A message pasted into OMP is said once Enter follows.
+TERN_STAND_IN = r"""
+import json, os, sys
+
+path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "tern-state.json")
+state = json.load(open(path))
+argv = sys.argv[1:]
+cut = argv.index("--") if "--" in argv else len(argv)
+flags = dict((a.split("=", 1) + [None])[:2] for a in argv[:cut] if a.startswith("--"))
+words = [a for a in argv[:cut] if not a.startswith("--")]
+after = argv[cut + 1:]
+state["calls"].append(argv)
+blocks = state["blocks"]
+if not state["running"]:
+    sys.exit("tern %s: no Tern is running (no session daemon on /run/x)" % words[:1])
+
+
+def answer(value=None):
+    json.dump(state, open(path, "w"))
+    if value is not None:
+        print(value if isinstance(value, str) else json.dumps(value))
+    sys.exit(0)
+
+
+if "--version" in flags:
+    answer("tern 1.0.3 (abc)")
+if words == ["inspect"]:
+    names = sorted({b["session"] for b in blocks.values()})
+    answer({
+        "sessions": [{"id": names.index(n) + 1, "name": n, "tabs": [
+            {"name": b.get("tab"), "blocks": [{"id": int(i)}]} for i, b in blocks.items() if b["session"] == n]} for n in names],
+        "clients": [{"window": "", "kind": "cli"}] + [{"window": "", "kind": "window"}] * state["window"],
+        "panes": [{"pane": int(i), "cwd": b["cwd"], "exited": None, "omp_session_file": b["file"], "working": b["state"] == "working",
+                   "hibernated": False, "quiet_ms": b["quiet"] * 1000} for i, b in blocks.items()],
+    })
+if words == ["agents"]:
+    answer([{"pane": int(i), "host": 0, "state": b["state"], "title": "t", "program": "omp", "model": "m",
+             "last_message": "l" * 400} for i, b in blocks.items() if b["agent"]] * state["window"]
+           + [{"pane": 9000, "host": 3, "state": "idle"}] * state["window"])
+if words[:2] == ["new", "tab"] or words[:2] == ["new", "session"]:
+    number = str(max(map(int, blocks), default=0) + 1)
+    session = words[2] if words[1] == "session" else sorted({b["session"] for b in blocks.values()})[int(words[2]) - 1]
+    blocks[number] = {"session": session, "cwd": flags["--cwd"], "file": "/s/%s.jsonl" % number, "state": "idle", "quiet": 0,
+                      "agent": True, "front": "omp", "said": [], "draft": "", "command": after}
+    answer({"session": 1, "tab": 2, "block": int(number)})
+block = blocks[words[2] if words[0] == "agents" else words[1]]
+if words[0] == "rename":
+    block["tab"] = words[2]
+elif words[0] == "close":
+    del blocks[words[1]]
+elif words[0] == "process":
+    answer({"foreground": {"name": block["front"]}})
+elif words[0] == "capture":
+    answer("the screen")
+elif words[:2] == ["agents", "transcript"]:
+    answer([{"role": "user", "text": m} for m in block["said"]][-int(flags["--last"]):])
+elif words[2] == "paste":
+    block["draft"] += after[0]
+elif words[2:] == ["keys", "Enter"]:
+    if state["lost_enters"]:
+        state["lost_enters"] -= 1
+    elif block["draft"]:
+        block["said"].append(block["draft"])
+        block["draft"] = ""
+elif words[2] == "keys":
+    block["keys"] = words[3:]
+answer()
+"""
+
+# The remote command is the last word, and a shell there reads it.
+SSH_STAND_IN = """#!/bin/sh
+for word; do command=$word; done
+echo "$@" >> "{root}/ssh-called"
+[ -e "{root}/mac-off" ] && {{ echo "ssh: Operation timed out" >&2; exit 255; }}
+exec /bin/sh -c "$command"
+"""
+
 
 def setUpModule():
     global ROOT, WORK, OMP, ENV, GATE, GATE_NO_CORE, CAR_GATE, CAR_GATE_NO_CORE, CORE_CALLED
@@ -87,8 +166,13 @@ def setUpModule():
     herdr = program("herdr-stand-in", f"#!{sys.executable}\nimport json, sys\nprint(json.dumps(sys.argv[1:]))\n")
     noted = program("core-stand-in", f'#!/bin/sh\necho called >> "{CORE_CALLED}"\n')
 
+    program("tern", f"#!{sys.executable} -B{TERN_STAND_IN}")
+    ssh = program("ssh-stand-in", SSH_STAND_IN.format(root=ROOT))
+
     source = Path(__file__).with_name("gate.py").read_text()
-    source = source.replace("@herdr@", str(herdr)).replace("@omp@", str(OMP))
+    source = source.replace("@herdr@", str(herdr)).replace("@omp@", str(OMP)).replace("@ssh@", str(ssh))
+    # Both machines' profiles: the stand-in ssh runs the Mac's commands here.
+    source = source.replace("@profile@", str(ROOT)).replace("/etc/profiles/per-user/tom", str(ROOT))
     GATE = ROOT / "gate.py"
     GATE.write_text(source.replace("@herdr_core@", HC or str(noted)))
     GATE_NO_CORE = ROOT / "gate-no-core.py"
@@ -642,6 +726,185 @@ def terminal(address, **changes):
         else:
             record[key] = value
     return record
+
+
+class TernGate(GateTestCase):
+    """Tern through the gate, against the stand-in: blocks 1 (Tom's OMP) and 2 (his shell)."""
+
+    def setUp(self):
+        self.state = ROOT / "bin" / "tern-state.json"
+        toms = {"session": "Work", "cwd": str(WORK), "state": "idle", "quiet": 60, "said": ["earlier"], "draft": ""}
+        self.write(
+            running=True,
+            window=1,
+            lost_enters=0,
+            calls=[],
+            blocks={
+                "1": {**toms, "file": "/s/1.jsonl", "agent": True, "front": "omp"},
+                "2": {**toms, "file": None, "agent": False, "front": "bash"},
+            },
+        )
+        for name in ("mac-off", "ssh-called", ".local/state/herdr-hermes-gate/tern.json"):
+            (ROOT / name).unlink(missing_ok=True)
+
+    def write(self, **state):
+        self.state.write_text(json.dumps(state))
+
+    def read(self):
+        return json.loads(self.state.read_text())
+
+    def change(self, block, **values):
+        state = self.read()
+        state["blocks"][block].update(values)
+        self.write(**state)
+
+    def ok(self, command, code=0):
+        result = gate(command)
+        self.assertEqual(result.returncode, code, f"{command!r}: {result.stdout}{result.stderr}")
+        self.assertEqual(last_log()["argv"], shlex.split(command))
+        return json.loads(result.stdout)
+
+    def typed(self):
+        return [call for call in self.read()["calls"] if call[0] in ("send", "run", "new", "close", "rename")]
+
+    def test_denied_without_asking_tern(self):
+        for command in (
+            "tern",
+            "tern --help",
+            "tern ls",
+            "tern inspect",
+            "tern run 1 id",
+            "tern capture 2",
+            "tern ctl css",
+            "tern remote pair",
+            "tern daemon stop",
+            "tern plugin install x",
+            "tern focus 1",
+            "tern agents extra",
+            "tern agents --on mars",
+            "tern agents --on macos-ygg",
+            "tern agents --window x",
+            "tern get",
+            "tern get @focused",
+            "tern get Work/1",
+            "tern read --last 0 1",
+            "tern read --last x 1",
+            "tern wait --timeout 99999 1",
+            "tern send 1",
+            "tern send 1 two words",
+            "tern send --window= 1 x",
+            f"tern new --cwd {WORK}",
+            f"tern new --cwd {WORK} -- bash",
+            f"tern new --cwd {WORK} -- omp --resume x",
+            f"tern new --cwd {WORK} --name 12 -- omp",
+            f"tern new --cwd {WORK} --name 'a b' -- omp",
+            f"tern new --cwd {WORK} --session 1 -- omp",
+            f"tern new --cwd {WORK} --session=--x -- omp",
+            f"tern new --cwd {WORK} --keep-open -- omp",
+            "tern new -- omp",
+            "tern new --cwd work -- omp",
+        ):
+            with self.subTest(command=command):
+                self.assertDenied(command)
+        self.assertEqual(self.read()["calls"], [])
+
+    def test_only_agents_of_the_machine_are_seen(self):
+        [agent] = self.ok("tern agents")["agents"]
+        self.assertEqual((agent["id"], agent["state"], agent["session"], agent["name"]), (1, "idle", "Work", None))
+        self.assertFalse(agent["started_by_hermes"])
+        self.assertEqual(len(agent["last_message"]), 300)
+        self.assertEqual(len(self.ok("tern get 1")["last_message"]), 400)
+        self.assertEqual(self.ok("tern read --last 5 1")["messages"], [{"role": "user", "text": "earlier"}])
+        self.assertEqual(self.ok("tern screen 1")["text"], "the screen")
+        for verb in ("get", "read", "screen", "wait"):
+            for block in ("2", "9000"):
+                self.assertIn("not an agent", self.assertDenied(f"tern {verb} {block}"))
+
+    def test_a_closed_window_leaves_the_daemon(self):
+        self.write(**{**self.read(), "window": 0})
+        self.assertEqual(self.ok("tern status")["windows"], 0)
+        [agent] = self.ok("tern agents")["agents"]
+        self.assertEqual((agent["state"], agent["window_open"]), ("idle", False))
+        answer = self.ok("tern read 1")
+        self.assertEqual((answer["messages"], answer["text"]), (None, "the screen"))
+
+    def test_toms_omp_takes_a_prompt_and_nothing_else(self):
+        self.assertEqual(
+            self.ok("tern send -- 1 '--window=x; $HOME `id`'"),
+            {"id": 1, "machine": "nixos", "delivered": True, "state": "idle", "as_sent": True},
+        )
+        self.assertEqual(self.read()["blocks"]["1"]["said"][-1], "--window=x; $HOME `id`")
+        before = self.typed()
+        for text in ("  ", " /clear", "!echo hi", "a\nb", "a\x1b[201~", "a\x03"):
+            self.assertDenied(f"tern send -- 1 {shlex.quote(text)}")
+        for command in ("tern send --force 1 x", "tern keys 1 Enter", "tern close 1", "tern send 2 id", "tern keys 2 Enter"):
+            self.assertDenied(command)
+        for state in ("working", "waiting_input", "exited"):
+            self.change("1", state=state)
+            self.assertIn(state, self.assertDenied("tern send 1 hello"))
+        self.change("1", state="idle", quiet=3)
+        self.assertIn("typing", self.assertDenied("tern send 1 hello"))
+        self.change("1", quiet=60, front="vim")
+        self.assertIn("vim", self.assertDenied("tern send 1 hello"))
+        self.assertEqual(self.typed(), before)
+
+    def test_the_answer_tells_what_became_of_a_prompt(self):
+        self.write(**{**self.read(), "lost_enters": 1})
+        self.assertTrue(self.ok("tern send 1 again")["as_sent"], "Enter is pressed once more when it was lost")
+        self.change("1", draft="Tom's own ")
+        answer = self.ok("tern send 1 words")
+        self.assertEqual((answer["delivered"], answer["as_sent"]), (True, False))
+        self.write(**{**self.read(), "lost_enters": 9})
+        self.assertFalse(self.ok("tern send 1 lost", code=75)["delivered"])
+
+    def test_a_session_from_start_to_close(self):
+        started = self.ok(f"tern new --cwd {WORK} --name fix -- omp")
+        self.assertEqual((started["name"], started["session"], started["started_by_hermes"]), ("fix", "Hermes", True))
+        block = str(started["id"])
+        self.assertEqual(self.read()["blocks"][block]["command"], [str(OMP)])
+        self.assertIn("already called", self.assertDenied(f"tern new --cwd {WORK} --name fix -- omp"))
+        self.assertEqual(self.ok(f"tern new --cwd {WORK} --session Work -- omp")["session"], "Work")
+
+        self.assertTrue(self.ok("tern send -- fix 'one\n\ntwo'")["as_sent"])
+        self.assertEqual(self.ok("tern keys fix Down Ctrl+c")["keys"], ["Down", "Ctrl+c"])
+        self.assertEqual(self.read()["blocks"][block]["keys"], ["Down", "Ctrl+c"])
+        self.assertDenied("tern keys fix -- --window=x")
+        self.change(block, state="waiting_input")
+        self.assertDenied("tern send fix yes")
+        self.assertTrue(self.ok("tern send --force fix yes")["delivered"])
+        self.ok("tern close fix")
+        self.assertNotIn(block, self.read()["blocks"])
+
+    def test_a_block_with_another_conversation_is_toms(self):
+        block = str(self.ok(f"tern new --cwd {WORK} --name fix -- omp")["id"])
+        self.change(block, file="/s/other.jsonl")
+        self.assertDenied("tern close fix")
+        self.assertIn("not an agent Hermes started", self.assertDenied(f"tern close {block}"))
+
+    def test_the_folder_is_in_the_home_directory(self):
+        for folder in ("/etc", f"{ROOT}/..", f"{ROOT}/out", f"{ROOT}/missing", f"{WORK}/$(id)"):
+            for on in ("", "--on macos "):
+                with self.subTest(folder=folder, on=on):
+                    self.assertIn("home directory", self.assertDenied(f"tern new {on}--cwd {shlex.quote(folder)} -- omp"))
+        self.assertEqual(self.read()["calls"], [])
+
+    def test_the_mac(self):
+        self.assertEqual(self.ok("tern status --on macos")["machine"], "macos")
+        text = "it's \"quoted\" $HOME; `id` \\ & \n --x"
+        block = self.ok(f"tern new --on macos --cwd {WORK} --name fix -- omp")["id"]
+        self.assertTrue(self.ok(f"tern send --on macos -- fix {shlex.quote(text)}")["as_sent"])
+        self.assertEqual(self.read()["blocks"][str(block)]["said"], [text])
+        self.assertIn(" -- macos-ygg ", (ROOT / "ssh-called").read_text())
+        # What Hermes started on the Mac is not its own here.
+        self.assertDenied("tern close fix")
+        (ROOT / "mac-off").touch()
+        result = gate("tern agents --on macos")
+        self.assertEqual((result.returncode, json.loads(result.stderr)["error"]["code"]), (69, "tern_unreachable"))
+
+    def test_no_tern_is_told_and_not_started(self):
+        self.write(**{**self.read(), "running": False})
+        result = gate("tern agents")
+        self.assertEqual((result.returncode, json.loads(result.stderr)["error"]["code"]), (69, "tern_not_running"))
 
 
 class CarGateTestCase(unittest.TestCase):
