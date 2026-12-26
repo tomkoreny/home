@@ -30,7 +30,7 @@ let
   dumpDir = "${stateDir}/dumps";
   # In the unit's RuntimeDirectory, so it is gone once the run is over.
   dumpFailures = "/run/restic-backups-desktop/dump-failures";
-  userMounts = "/run/restic-backups-desktop/user-mounts";
+  checkoutMounts = "/run/restic-backups-desktop/checkout-mounts";
 
   dumpDatabases = pkgs.writeShellApplication {
     name = "desktop-backup-dump-databases";
@@ -171,7 +171,7 @@ in
       extraBackupArgs = [
         "--one-file-system"
         "--exclude-caches"
-        "--exclude-file=${userMounts}"
+        "--exclude-file=${checkoutMounts}"
       ];
 
       # The dump script handles its own failures; `||` covers it crashing
@@ -179,14 +179,14 @@ in
       backupPrepareCommand = ''
         DUMP_DIR=${dumpDir} FAILURES=${dumpFailures} ${lib.getExe dumpDatabases} \
           || echo "the dump step itself" >> ${dumpFailures}
-        # Root may not even look at a FUSE mount a user made, such as ovnfs on
-        # ~/checkouts, and restic then calls the whole run incomplete.
-        # --one-file-system leaves out what is in them anyway.
-        ${lib.getExe' pkgs.util-linux "findmnt"} -rn -o FSTYPE,TARGET | while read -r type target; do
-          case "$type $target" in
-            fuse*" /home/"*) printf '%b\n' "$target" ;;
-          esac
-        done > ${userMounts}
+        # Root may not even look at the mount ovnfs keeps on ~/checkouts, and
+        # restic then calls the whole run incomplete. What agents change there
+        # is in ~/.local/state/ovnfs, which is backed up. Any other mount root
+        # cannot read still fails the run, and so does a path with characters
+        # restic would expand: a pattern must never leave out more than this.
+        ${lib.getExe' pkgs.util-linux "findmnt"} -rn -t fuse.ovnfs -o TARGET \
+          | ${lib.getExe pkgs.gnugrep} -xE '/home/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+' \
+          > ${checkoutMounts} || true
       '';
 
       pruneOpts = [
