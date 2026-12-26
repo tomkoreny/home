@@ -30,6 +30,7 @@ let
   dumpDir = "${stateDir}/dumps";
   # In the unit's RuntimeDirectory, so it is gone once the run is over.
   dumpFailures = "/run/restic-backups-desktop/dump-failures";
+  userMounts = "/run/restic-backups-desktop/user-mounts";
 
   dumpDatabases = pkgs.writeShellApplication {
     name = "desktop-backup-dump-databases";
@@ -170,6 +171,7 @@ in
       extraBackupArgs = [
         "--one-file-system"
         "--exclude-caches"
+        "--exclude-file=${userMounts}"
       ];
 
       # The dump script handles its own failures; `||` covers it crashing
@@ -177,6 +179,14 @@ in
       backupPrepareCommand = ''
         DUMP_DIR=${dumpDir} FAILURES=${dumpFailures} ${lib.getExe dumpDatabases} \
           || echo "the dump step itself" >> ${dumpFailures}
+        # Root may not even look at a FUSE mount a user made, such as ovnfs on
+        # ~/checkouts, and restic then calls the whole run incomplete.
+        # --one-file-system leaves out what is in them anyway.
+        ${lib.getExe' pkgs.util-linux "findmnt"} -rn -o FSTYPE,TARGET | while read -r type target; do
+          case "$type $target" in
+            fuse*" /home/"*) printf '%b\n' "$target" ;;
+          esac
+        done > ${userMounts}
       '';
 
       pruneOpts = [
