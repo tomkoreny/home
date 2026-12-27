@@ -216,6 +216,15 @@ Scope {
         list.reveal(entries.findIndex(entry => entry.id === selected));
     }
 
+    Connections {
+        target: root.overlayController
+
+        function onDismissRequested(except: string): void {
+            if (except !== root.overlayName)
+                root.close();
+        }
+    }
+
     // Read every panel once, so that the first opening has something to show.
     Component.onCompleted: ["herdr", "timers", "ai", "todos", "work"].forEach(name => refresh(name))
 
