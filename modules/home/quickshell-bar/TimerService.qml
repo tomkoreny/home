@@ -54,18 +54,6 @@ Scope {
         enqueue("add", [query]);
     }
 
-    function pauseTimer(timerId: string): void {
-        enqueue("pause", [timerId]);
-    }
-
-    function resumeTimer(timerId: string): void {
-        enqueue("resume", [timerId]);
-    }
-
-    function cancelTimer(timerId: string): void {
-        enqueue("cancel", [timerId]);
-    }
-
     function refresh(): void {
         if (!backend.running)
             enqueue("tick", []);

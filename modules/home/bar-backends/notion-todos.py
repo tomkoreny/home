@@ -615,6 +615,9 @@ def parser() -> argparse.ArgumentParser:
     commands = root.add_subparsers(dest="command", required=True)
     list_command = commands.add_parser("list")
     list_command.add_argument("view", nargs="?", choices=VIEWS, default="widget")
+    # The last `list` of the widget view without asking Notion, for readers
+    # that leave the fetching to someone else; {} right after a change.
+    commands.add_parser("cache")
     create = commands.add_parser("create")
     create.add_argument("text")
     update = commands.add_parser("update")
@@ -642,6 +645,8 @@ def main() -> None:
                 result = fetch_tasks(args.view)
             except (NotionError, OSError, ValueError) as error:
                 result = cached_failure(error, args.view)
+        elif args.command == "cache":
+            result = read_json(cache_file("widget"), {})
         elif args.command == "create":
             result = create_task(args.text)
         elif args.command == "update":

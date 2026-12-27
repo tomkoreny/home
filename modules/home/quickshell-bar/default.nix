@@ -259,6 +259,7 @@ let
       videoStatusOutput = builtins.toJSON cfg.videoStatusOutput;
       headsetFallbackSink = builtins.toJSON cfg.headsetFallbackSink;
       workTasksEnabled = builtins.toJSON backends.workTasks.enable;
+      workProviderLabel = builtins.toJSON backends.workTasks.label;
       herdrAppEnabled = builtins.toJSON config.tomkoreny.herdr-app.enable;
       ternEnabled = builtins.toJSON config.tomkoreny.tern.enable;
       herdr = lib.getExe herdrPackage;
@@ -363,10 +364,15 @@ let
       opaqueSurface = "#181825";
     }
   );
-  timerPopup = pkgs.replaceVars ./TimerPopup.qml (
-    (builtins.removeAttrs themeVars [ "cardSurface" ])
+  barPanel = pkgs.replaceVars ./BarPanel.qml (
+    (builtins.removeAttrs themeVars [
+      "cardSurface"
+      "surface"
+    ])
     // {
       opaqueSurface = "#181825";
+      field = "#313244";
+      barPanels = lib.getExe backends.helpers.panels;
     }
   );
   headsetService = pkgs.replaceVars ./HeadsetService.qml {
@@ -507,7 +513,7 @@ in
       "quickshell/tom-bar/SystemUsageIndicator.qml".source = systemUsageIndicator;
       "quickshell/tom-bar/HerdrAppService.qml".source = herdrAppService;
       "quickshell/tom-bar/TernService.qml".source = ternService;
-      "quickshell/tom-bar/TimerPopup.qml".source = timerPopup;
+      "quickshell/tom-bar/BarPanel.qml".source = barPanel;
       "quickshell/tom-bar/HeadsetSettingsPopup.qml".source = headsetSettingsPopup;
       "quickshell/tom-bar/VolumePopup.qml".source = volumePopup;
       "quickshell/tom-bar/TodoService.qml".source = todoService;

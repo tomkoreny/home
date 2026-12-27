@@ -11,6 +11,8 @@ Scope {
 
     property string statusFile: "/var/lib/nixos-upgrade-status/status.json"
     property string subject: "NixOS auto-upgrade"
+    // The word on the bar item.
+    property string label: "upgrade"
     property string unit: "nixos-upgrade.service"
     // A unit that has not finished a run for this long has stalled.
     property int staleSeconds: 24 * 60 * 60
@@ -57,21 +59,30 @@ Scope {
         return revision === "" ? "revision unknown" : `revision ${revision.slice(0, 7)}`;
     }
 
-    function tooltip(): string {
-        if (unreported)
-            return [
-                `${subject} has not reported at all · booted ${age(bootedAt)}`,
-                `No record in ${statusFile}`,
-                "Click to open the log"
-            ].join("\n");
-        const revisionSuffix = revisionRecorded ? ` · ${revisionText()}` : "";
-        const lines = [];
-        if (failed)
-            lines.push(`${subject} failed · ${age(finishedAt)}${revisionSuffix}`, error);
-        else
-            lines.push(`${subject} has not run · last run ${age(finishedAt)}${revisionSuffix}`);
-        lines.push(`Last success · ${age(lastSuccessAt)}`, "Click to open the log");
-        return lines.join("\n");
+    // What the unit's panel shows (BarPanel.qml), worded like status_warning
+    // in the macOS bar's widgets.py.
+    readonly property var panel: {
+        const revisionSuffix = revisionRecorded ? `, ${revisionText()}` : "";
+        const lastSuccess = { text: `Last successful ${label}: ${age(lastSuccessAt)}`, tone: "subdued" };
+        let title = `${subject} has not reported`;
+        let when = `Booted ${age(bootedAt)}`;
+        let lines = [{ text: `No record in ${statusFile}` }];
+        if (failed) {
+            title = `${subject} failed`;
+            when = `${age(finishedAt)}${revisionSuffix}`;
+            lines = [{ text: error || "No error was recorded" }, lastSuccess];
+        } else if (known) {
+            title = `${subject} has not run`;
+            when = `Last run ${age(finishedAt)}${revisionSuffix}`;
+            lines = [lastSuccess];
+        }
+        return {
+            title: title,
+            lines: [{ text: when, tone: "muted" }].concat(lines),
+            sections: [{
+                rows: [{ id: "log", icon: "󰈙", title: `Open the ${label} log`, command: [label, "log"], closes: true }]
+            }]
+        };
     }
 
     function openLog(): void {

@@ -7,19 +7,16 @@ PanelWindow {
     id: bar
     required property var shellRoot
     required property var clockService
-    required property var launcherController
     required property var notificationService
     required property var headsetService
     required property var upgradeStatusService
     required property var backupStatusService
     required property var overlayController
-    required property var timerPopupController
+    required property var panelController
     required property var headsetPopupController
     required property var volumePopupController
     required property var timerService
-    required property var todoManagerController
     required property var todoService
-    required property var workManagerController
     required property var workService
     required property var usageService
 
@@ -44,7 +41,14 @@ PanelWindow {
     function updatePopupAnchors(): void {
         if (!statusHost)
             return;
-        shellRoot.timerAnchor = timerHost;
+        shellRoot.panelAnchors = {
+            herdr: herdrHost,
+            timers: timerHost,
+            ai: aiHost,
+            todos: todoHost,
+            work: workIndicator,
+            fallback: statusIsland
+        };
         shellRoot.headsetAnchor = headsetBatteries;
         shellRoot.volumeAnchor = volumeText;
     }
@@ -106,16 +110,13 @@ PanelWindow {
             // period, has not reported at all that long after boot; the last
             // two both read `no <label>`.
             Repeater {
-                model: [
-                    { service: upgradeStatusService, label: "upgrade" },
-                    { service: backupStatusService, label: "backup" }
-                ]
+                model: [upgradeStatusService, backupStatusService]
 
                 Row {
                     id: attention
                     required property var modelData
 
-                    visible: modelData.service.needsAttention
+                    visible: modelData.needsAttention
                     height: statusRow.height
                     spacing: statusRow.spacing
 
@@ -126,7 +127,7 @@ PanelWindow {
                         Text {
                             id: attentionText
                             anchors.centerIn: parent
-                            text: attention.modelData.service.failed ? `󰀦 ${attention.modelData.label}` : `󰀦 no ${attention.modelData.label}`
+                            text: attention.modelData.failed ? `󰀦 ${attention.modelData.label}` : `󰀦 no ${attention.modelData.label}`
                             color: "@muted@"
                             font.family: "@fontFamily@"
                             font.pixelSize: 12
@@ -138,12 +139,12 @@ PanelWindow {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: attention.modelData.service.openLog()
+                            onClicked: panelController.toggle(attention.modelData.label, attentionMouse)
 
                             HoverPopover {
                                 anchorItem: attentionMouse
-                                hovered: attentionMouse.containsMouse
-                                text: attention.modelData.service.tooltip()
+                                hovered: attentionMouse.containsMouse && !panelController.isOpen(attention.modelData.label)
+                                text: [attention.modelData.panel.title].concat(attention.modelData.panel.lines.map(line => line.text)).join("\n")
                                 alignRight: true
                             }
                         }
@@ -158,6 +159,8 @@ PanelWindow {
             }
 
             Item {
+                id: herdrHost
+
                 width: herdrText.implicitWidth + 12
                 height: parent.height
 
@@ -177,11 +180,11 @@ PanelWindow {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: launcherController.toggleMode("herdr")
+                    onClicked: panelController.toggle("herdr", herdrHost)
 
                     HoverPopover {
                         anchorItem: herdrMouse
-                        hovered: herdrMouse.containsMouse
+                        hovered: herdrMouse.containsMouse && !panelController.isOpen("herdr")
                         text: shellRoot.agentsSummary
                         alignRight: true
                     }
@@ -216,11 +219,11 @@ PanelWindow {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: timerPopupController.toggle()
+                    onClicked: panelController.toggle("timers", timerHost)
 
                     HoverPopover {
                         anchorItem: timerMouse
-                        hovered: timerMouse.containsMouse && !timerPopupController.shown
+                        hovered: timerMouse.containsMouse && !panelController.isOpen("timers")
                         text: timerService.nextTimer ? `${timerService.nextTimer.name} · ${timerService.formatRemaining(timerService.remaining(timerService.nextTimer))}` : "Create a timer"
                         alignRight: true
                     }
@@ -235,7 +238,10 @@ PanelWindow {
             }
 
             AiUsageIndicator {
+                id: aiHost
+
                 root: shellRoot
+                panelController: bar.panelController
             }
             Rectangle {
                 width: 1
@@ -245,6 +251,8 @@ PanelWindow {
             }
 
             Item {
+                id: todoHost
+
                 width: todoText.implicitWidth + 12
                 height: parent.height
 
@@ -264,11 +272,11 @@ PanelWindow {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: todoManagerController.toggle()
+                    onClicked: panelController.toggle("todos", todoHost)
 
                     HoverPopover {
                         anchorItem: todoMouse
-                        hovered: todoMouse.containsMouse
+                        hovered: todoMouse.containsMouse && !panelController.isOpen("todos")
                         text: todoService.stale ? `Notion tasks · stale · ${todoService.error}` : `${todoService.overdueCount} overdue · ${todoService.todayCount} today`
                         alignRight: true
                     }
@@ -304,11 +312,11 @@ PanelWindow {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: workManagerController.toggle()
+                    onClicked: panelController.toggle("work", workIndicator)
 
                     HoverPopover {
                         anchorItem: workMouse
-                        hovered: workMouse.containsMouse
+                        hovered: workMouse.containsMouse && !panelController.isOpen("work")
                         text: @workProviderLabel@ + (workService.stale
                             ? ` · stale · ${workService.error || "Waiting for refresh"}`
                             : ` · ${workService.actionableCount} actionable tasks assigned to you`)

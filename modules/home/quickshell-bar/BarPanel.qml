@@ -1,0 +1,839 @@
+import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
+import QtQuick
+
+// The panel behind the bar's items, the macOS bar's sketchybar/panel.html in
+// QML. bar-backends/panels.py describes what each panel shows; the two pages
+// only draw it, with the same sizes, so a change to one belongs in the other.
+Scope {
+    id: root
+
+    required property var overlayController
+    // The bar items panels open under when no click names one, by widget, and
+    // `fallback` for an item that is hidden while it has nothing to report.
+    required property var anchors
+    required property int barHeight
+    // Panels the bar describes itself, by widget; bar-panels describes the rest.
+    required property var ownModels
+    // A line above the rows while a widget's data cannot be refreshed.
+    required property var warnings
+    readonly property string overlayName: "panel"
+
+    property bool shown: false
+    property string widget: ""
+    property var targetScreen: null
+    property real anchorRight: 0 // the right edge of the bar item
+    property var models: ({})
+    property string error: ""
+    property string selected: ""
+
+    property var readQueue: []
+    property var runQueue: [] // {command, rowId, fromField}, the first one running
+    // Rows whose command is done but whose model is not read yet.
+    property var settling: [] // {widget, rowId}
+    readonly property var busyRows: runQueue.concat(settling).map(run => run.rowId)
+
+    // The bar's own services refresh the data behind a panel: on opening it, on
+    // its refresh button, and after one of its commands.
+    signal updateRequested(string widget)
+    signal logRequested(string widget)
+
+    readonly property var model: ownModels[widget] ?? models[widget] ?? ({ title: "Loading…" })
+    readonly property var field: model.input ?? (model.search ? { placeholder: model.search } : null)
+    readonly property var presets: field?.presets ?? []
+    readonly property var lines: (warnings[widget] ? [{ text: warnings[widget], tone: "muted" }] : []).concat(model.lines ?? [])
+    readonly property var words: model.search ? fold(input.text).split(/\s+/).filter(word => word !== "") : []
+    // Headings and rows in the order they are drawn.
+    readonly property var entries: {
+        const drawn = [];
+        for (const section of model.sections ?? []) {
+            const rows = section.rows.filter(row => matches(row));
+            if (rows.length === 0)
+                continue;
+            if (section.title)
+                drawn.push({
+                    heading: section.title,
+                    note: words.length > 0 ? String(rows.length) : section.note ?? "",
+                    tone: section.tone ?? "subdued"
+                });
+            drawn.push(...rows);
+        }
+        return drawn;
+    }
+    readonly property string emptyText: entries.length > 0 ? "" : words.length > 0 ? "Nothing matches" : model.empty ?? ""
+    readonly property string footerText: words.length > 0 ? "" : model.footer ?? ""
+
+    onEntriesChanged: {
+        const rows = entries.filter(entry => entry.id !== undefined);
+        if (!rows.some(row => row.id === selected))
+            selected = words.length > 0 && rows.length > 0 ? rows[0].id : "";
+    }
+
+    function toneColor(tone: var): color {
+        return ({ accent: "@accent@", muted: "@muted@", subdued: "@subdued@" })[tone] ?? "@text@";
+    }
+
+    function fold(text: string): string {
+        return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    }
+
+    function matches(row: var): bool {
+        if (words.length === 0)
+            return !row.hidden;
+        const text = fold([row.title, row.detail, row.meta].filter(part => part).join(" "));
+        return words.every(word => text.includes(word));
+    }
+
+    function isOpen(name: string): bool {
+        return shown && widget === name;
+    }
+
+    function open(name: string, item: var): void {
+        overlayController.claim(overlayName);
+        widget = name;
+        const anchor = item ?? (anchors[name]?.visible ? anchors[name] : anchors.fallback);
+        targetScreen = anchor.QsWindow.window.screen;
+        anchorRight = anchor.mapToItem(null, anchor.width, 0).x;
+        error = "";
+        input.text = "";
+        selected = "";
+        list.contentY = 0;
+        shown = true;
+        focusField();
+        updateRequested(name);
+        refresh(name);
+    }
+
+    // Also when a panel opened before its contents were read gets its field.
+    onFieldChanged: if (shown && !input.activeFocus) focusField()
+
+    function focusField(): void {
+        Qt.callLater(() => (field ? input : keys).forceActiveFocus());
+    }
+
+    function close(): void {
+        if (!shown)
+            return;
+        shown = false;
+        settling = [];
+        overlayController.release(overlayName);
+    }
+
+    function toggle(name: string, item: var): void {
+        if (isOpen(name))
+            close();
+        else
+            open(name, item);
+    }
+
+    function refresh(name: string): void {
+        if (name in ownModels || readQueue.includes(name))
+            return;
+        readQueue = readQueue.concat([name]);
+        readNext();
+    }
+
+    function readNext(): void {
+        if (reader.busy || readQueue.length === 0)
+            return;
+        reader.busy = true;
+        reader.widget = readQueue[0];
+        readQueue = readQueue.slice(1);
+        reader.exec(["@barPanels@", reader.widget]);
+    }
+
+    function applyModel(name: string, text: string): void {
+        // Nothing is printed while the data is being fetched anew.
+        if (text === "")
+            return;
+        settling = settling.filter(run => run.widget !== name);
+        if (text === reader.texts[name])
+            return;
+        reader.texts[name] = text;
+        models = Object.assign({}, models, { [name]: JSON.parse(text) });
+    }
+
+    function run(command: var, rowId: string, closes: bool, fromField: bool): void {
+        error = "";
+        if (command[1] === "log") {
+            close();
+            logRequested(command[0]);
+        } else if (closes) {
+            close();
+            Quickshell.execDetached(["@barPanels@"].concat(command));
+        } else if (command.length === 1) {
+            updateRequested(command[0]);
+            refresh(command[0]);
+        } else {
+            runQueue = runQueue.concat([{ command: command, rowId: rowId, fromField: fromField }]);
+            runNext();
+        }
+    }
+
+    function runNext(): void {
+        if (runner.running || runQueue.length === 0)
+            return;
+        runner.errorText = "";
+        runner.exec(["@barPanels@"].concat(runQueue[0].command));
+    }
+
+    function finishRun(exitCode: int, message: string): void {
+        const finished = runQueue[0];
+        const name = finished.command[0];
+        runQueue = runQueue.slice(1);
+        if (exitCode === 0) {
+            if (finished.fromField && isOpen(name))
+                input.text = "";
+            settling = settling.concat([{ widget: name, rowId: finished.rowId }]);
+            updateRequested(name);
+            refresh(name);
+        } else if (isOpen(name)) {
+            error = message.trim() || "That did not work";
+        }
+        runNext();
+    }
+
+    function runRow(row: var): void {
+        if (row?.command)
+            run(row.command, row.id, row.closes ?? false, false);
+    }
+
+    function submit(): void {
+        const text = input.text.trim();
+        if (model.input && text !== "")
+            run(model.input.command.concat([text]), "", false, true);
+        else
+            runRow(entries.find(entry => entry.id === selected));
+    }
+
+    function step(by: int): void {
+        const rows = entries.filter(entry => entry.command !== undefined);
+        if (rows.length === 0)
+            return;
+        const at = rows.findIndex(row => row.id === selected);
+        selected = rows[at < 0 ? (by > 0 ? 0 : rows.length - 1) : (at + by + rows.length) % rows.length].id;
+        list.reveal(entries.findIndex(entry => entry.id === selected));
+    }
+
+    // Read every panel once, so that the first opening has something to show.
+    Component.onCompleted: ["herdr", "timers", "ai", "todos", "work"].forEach(name => refresh(name))
+
+    Process {
+        id: reader
+
+        // Not `running`, which stays false for a process started while the bar
+        // is still loading.
+        property bool busy: false
+        property string widget: ""
+        property var texts: ({})
+
+        stdout: StdioCollector {
+            onStreamFinished: root.applyModel(reader.widget, this.text.trim())
+        }
+        onExited: Qt.callLater(() => {
+            busy = false;
+            root.readNext();
+        })
+    }
+
+    Process {
+        id: runner
+
+        property string errorText: ""
+
+        stderr: StdioCollector {
+            onStreamFinished: runner.errorText = this.text
+        }
+        onExited: exitCode => Qt.callLater(() => root.finishRun(exitCode, runner.errorText))
+    }
+
+    Timer {
+        interval: root.widget === "timers" ? 1000 : 2000
+        repeat: true
+        running: root.isOpen("timers") || root.isOpen("herdr")
+        onTriggered: root.refresh(root.widget)
+    }
+
+    // Text with the page's line height of 1.3.
+    component Label: Text {
+        color: "@text@"
+        textFormat: Text.PlainText
+        lineHeightMode: Text.FixedHeight
+        lineHeight: 1.3 * font.pixelSize
+        verticalAlignment: Text.AlignVCenter
+        font.family: "@fontFamily@"
+        font.pixelSize: 13
+    }
+
+    component GlyphButton: Rectangle {
+        id: glyphButton
+
+        property string glyph: ""
+        property string label: ""
+        property color tint: "@subdued@"
+        signal pressed
+
+        width: 28
+        height: 28
+        radius: 8
+        color: glyphMouse.containsMouse ? "@accentSurface@" : "transparent"
+        Accessible.role: Accessible.Button
+        Accessible.name: label
+        Accessible.onPressAction: pressed()
+
+        Text {
+            anchors.centerIn: parent
+            text: glyphButton.glyph
+            color: glyphButton.tint
+            font.family: "@fontFamily@"
+            font.pixelSize: 13
+        }
+
+        MouseArea {
+            id: glyphMouse
+
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: glyphButton.pressed()
+        }
+    }
+
+    // Covers a screen below its bar, so that a click anywhere closes the panel
+    // and one on another bar item opens that item's.
+    component Backdrop: PanelWindow {
+        id: backdrop
+
+        visible: root.shown
+        exclusionMode: ExclusionMode.Ignore
+        color: "transparent"
+        anchors.top: true
+        anchors.bottom: true
+        anchors.left: true
+        anchors.right: true
+        WlrLayershell.namespace: "tom-panel"
+        WlrLayershell.layer: WlrLayer.Overlay
+
+        mask: Region {
+            y: root.barHeight
+            width: backdrop.width
+            height: backdrop.height - root.barHeight
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            onPressed: root.close()
+        }
+    }
+
+    Variants {
+        model: Quickshell.screens.filter(screen => screen !== root.targetScreen)
+
+        Backdrop {
+            required property var modelData
+
+            screen: modelData
+        }
+    }
+
+    Backdrop {
+        id: window
+
+        screen: root.targetScreen ?? Quickshell.screens[0]
+        WlrLayershell.keyboardFocus: root.shown ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+        Rectangle {
+            id: card
+
+            // Everything but the rows; they scroll when the rest is too tall.
+            readonly property real fixedHeight: 26 + header.height
+                + (root.field ? 10 + form.height : 0)
+                + (root.presets.length > 0 ? 10 + presetRow.height : 0)
+                + (root.error !== "" ? 10 + errorLine.height : 0)
+                + (root.lines.length > 0 ? 10 + lineColumn.height : 0)
+                + (root.entries.length > 0 ? 10 : 0)
+                + (root.emptyText !== "" ? 10 + emptyLine.height : 0)
+                + (root.footerText !== "" ? 10 + footerLine.height : 0)
+
+            x: Math.max(8, Math.min(root.anchorRight, window.width - 8) - width)
+            y: root.barHeight + 6
+            width: root.model.wide ? 460 : 380
+            height: fixedHeight + list.height
+            radius: 14
+            color: "@opaqueSurface@"
+            border.width: 1
+            border.color: "@border@"
+
+            // Keeps clicks between the controls from reaching the backdrop.
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.AllButtons
+            }
+
+            Item {
+                id: keys
+
+                anchors.fill: parent
+                Keys.onPressed: event => {
+                    const control = event.modifiers === Qt.ControlModifier;
+                    if (event.key === Qt.Key_Escape)
+                        root.close();
+                    else if (event.key === Qt.Key_Down || (control && event.key === Qt.Key_N))
+                        root.step(1);
+                    else if (event.key === Qt.Key_Up || (control && event.key === Qt.Key_P))
+                        root.step(-1);
+                    else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                        root.submit();
+                    else
+                        return;
+                    event.accepted = true;
+                }
+
+                Column {
+                    x: 13
+                    y: 13
+                    width: parent.width - 26
+                    spacing: 10
+
+                    Item {
+                        id: header
+
+                        width: parent.width
+                        height: root.model.refresh ? refreshButton.height : title.height
+
+                        Label {
+                            id: title
+
+                            x: 4
+                            width: status.x - 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.model.title
+                            elide: Text.ElideRight
+                            font.pixelSize: 15
+                            font.weight: Font.DemiBold
+                        }
+
+                        Label {
+                            id: status
+
+                            x: (root.model.refresh ? refreshButton.x - 8 : parent.width - 4) - width
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.model.status ?? ""
+                            color: root.toneColor(root.model.tone ?? "subdued")
+                        }
+
+                        GlyphButton {
+                            id: refreshButton
+
+                            x: parent.width - 4 - width
+                            visible: root.model.refresh !== undefined
+                            glyph: "󰑐"
+                            label: "Refresh"
+                            onPressed: root.run(root.model.refresh, "", false, false)
+                        }
+                    }
+
+                    Rectangle {
+                        id: form
+
+                        width: parent.width
+                        height: 40
+                        visible: root.field !== null
+                        radius: 10
+                        color: "@field@"
+                        border.width: input.activeFocus ? 1 : 0
+                        border.color: "@accent@"
+
+                        TextInput {
+                            id: input
+
+                            anchors.left: parent.left
+                            anchors.right: root.field?.button ? submitButton.left : parent.right
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: "@text@"
+                            selectionColor: "@accent@"
+                            selectedTextColor: "#11111b"
+                            selectByMouse: true
+                            clip: true
+                            font.family: "@fontFamily@"
+                            font.pixelSize: 14
+                            onTextEdited: if (root.model.search) list.contentY = 0
+                        }
+
+                        Text {
+                            anchors.fill: input
+                            visible: input.text === ""
+                            text: root.field?.placeholder ?? ""
+                            color: "@subdued@"
+                            elide: Text.ElideRight
+                            font: input.font
+                        }
+
+                        Rectangle {
+                            id: submitButton
+
+                            anchors.right: parent.right
+                            anchors.rightMargin: 5
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: root.field?.button !== undefined
+                            width: submitText.implicitWidth + 30
+                            height: 30
+                            radius: 8
+                            color: "@accentSurface@"
+                            border.width: 1
+                            border.color: "@border@"
+
+                            Text {
+                                id: submitText
+
+                                anchors.centerIn: parent
+                                text: root.field?.button ?? ""
+                                color: "@accent@"
+                                font.family: "@fontFamily@"
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.submit()
+                            }
+                        }
+                    }
+
+                    Row {
+                        id: presetRow
+
+                        width: parent.width
+                        height: 28
+                        visible: root.presets.length > 0
+                        spacing: 6
+
+                        Repeater {
+                            model: root.presets
+
+                            Rectangle {
+                                required property string modelData
+
+                                width: (presetRow.width - 6 * (root.presets.length - 1)) / root.presets.length
+                                height: 28
+                                radius: 8
+                                color: presetMouse.containsMouse ? "@accentSurface@" : "@field@"
+                                border.width: 1
+                                border.color: "@border@"
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: parent.modelData
+                                    color: "@text@"
+                                    font.family: "@fontFamily@"
+                                    font.pixelSize: 12
+                                }
+
+                                MouseArea {
+                                    id: presetMouse
+
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.run(root.field.command.concat([parent.modelData]), "", false, false)
+                                }
+                            }
+                        }
+                    }
+
+                    Label {
+                        id: errorLine
+
+                        x: 4
+                        width: parent.width - 8
+                        visible: root.error !== ""
+                        text: root.error
+                        color: "@muted@"
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 12
+                    }
+
+                    Column {
+                        id: lineColumn
+
+                        x: 4
+                        width: parent.width - 8
+                        visible: root.lines.length > 0
+                        spacing: 4
+
+                        Repeater {
+                            model: root.lines
+
+                            Label {
+                                required property var modelData
+
+                                width: lineColumn.width
+                                text: modelData.text
+                                color: root.toneColor(modelData.tone)
+                                wrapMode: Text.Wrap
+                                font.pixelSize: 12
+                            }
+                        }
+                    }
+
+                    Flickable {
+                        id: list
+
+                        function reveal(index: int): void {
+                            const entry = repeater.itemAt(index);
+                            if (entry)
+                                contentY = Math.max(entry.y + entry.height - height, Math.min(contentY, entry.y));
+                        }
+
+                        width: parent.width
+                        height: Math.min(contentHeight, Math.min(640, window.height - card.y - 8) - card.fixedHeight)
+                        visible: root.entries.length > 0
+                        contentHeight: entryColumn.height
+                        boundsBehavior: Flickable.StopAtBounds
+                        clip: true
+
+                        Column {
+                            id: entryColumn
+
+                            width: parent.width
+
+                            // Counted, not listed: a model read again every
+                            // second then updates the rows in place and does
+                            // not replace the one under the pointer.
+                            Repeater {
+                                id: repeater
+
+                                model: root.entries.length
+
+                                Item {
+                                    id: entry
+
+                                    required property int index
+                                    readonly property var entryData: root.entries[index] ?? ({})
+                                    readonly property bool isHeading: entryData.heading !== undefined
+                                    readonly property color tint: root.toneColor(entryData.tone)
+
+                                    width: entryColumn.width
+                                    height: isHeading ? heading.y + heading.height + 4 : row.height
+
+                                    Item {
+                                        id: heading
+
+                                        y: entry.index > 0 ? 12 : 0
+                                        width: parent.width
+                                        height: 15.6
+                                        visible: entry.isHeading
+
+                                        Label {
+                                            x: 4
+                                            text: entry.entryData.heading ?? ""
+                                            color: entry.tint
+                                            font.pixelSize: 12
+                                            font.weight: Font.DemiBold
+                                        }
+
+                                        Label {
+                                            x: parent.width - 4 - width
+                                            text: entry.entryData.note ?? ""
+                                            color: "@subdued@"
+                                            font.pixelSize: 12
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        id: row
+
+                                        readonly property var check: entry.entryData.check
+                                        readonly property var buttons: entry.entryData.buttons ?? []
+                                        readonly property bool done: check?.done ?? false
+                                        readonly property bool hasMeter: entry.entryData.fraction !== undefined
+
+                                        width: parent.width
+                                        height: Math.max(38, main.height + 10)
+                                        visible: !entry.isHeading
+                                        radius: 10
+                                        opacity: root.busyRows.includes(entry.entryData.id) ? 0.45 : 1
+                                        color: mainMouse.containsMouse || (root.selected !== "" && root.selected === entry.entryData.id)
+                                            ? "@accentSurface@" : "transparent"
+
+                                        MouseArea {
+                                            id: mainMouse
+
+                                            x: main.x
+                                            width: main.width
+                                            height: parent.height
+                                            hoverEnabled: true
+                                            cursorShape: entry.entryData.command ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            // The pointer and the arrow keys move one highlight, not two.
+                                            onPositionChanged: root.selected = ""
+                                            onClicked: root.runRow(entry.entryData)
+                                        }
+
+                                        Row {
+                                            x: 8
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            spacing: 10
+
+                                            Rectangle {
+                                                width: 18
+                                                height: 18
+                                                visible: row.check !== undefined
+                                                radius: 5
+                                                color: row.done || checkMouse.containsMouse ? "@accentSurface@" : "transparent"
+                                                border.width: 1
+                                                border.color: entry.tint
+                                                Accessible.role: Accessible.CheckBox
+                                                Accessible.name: row.check?.label ?? ""
+                                                Accessible.checked: row.done
+
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    visible: row.done || checkMouse.containsMouse
+                                                    text: "󰄬"
+                                                    color: entry.tint
+                                                    font.family: "@fontFamily@"
+                                                    font.pixelSize: 12
+                                                }
+
+                                                MouseArea {
+                                                    id: checkMouse
+
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: root.run(row.check.command, entry.entryData.id, false, false)
+                                                }
+                                            }
+
+                                            Text {
+                                                width: 18
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                visible: entry.entryData.icon !== undefined
+                                                text: entry.entryData.icon ?? ""
+                                                color: entry.tint
+                                                horizontalAlignment: Text.AlignHCenter
+                                                font.family: "@fontFamily@"
+                                                font.pixelSize: 15
+                                            }
+                                        }
+
+                                        Item {
+                                            id: main
+
+                                            x: 8 + (row.check ? 28 : 0) + (entry.entryData.icon ? 28 : 0)
+                                            width: parent.width - x - 8 - 38 * row.buttons.length
+                                            height: name.height + (row.hasMeter ? 12 : 0) + (detail.text !== "" ? detail.height : 0)
+                                            anchors.verticalCenter: parent.verticalCenter
+
+                                            Label {
+                                                id: name
+
+                                                width: meta.text === "" ? parent.width : meta.x - 12
+                                                text: entry.entryData.title ?? ""
+                                                color: row.done ? "@subdued@" : "@text@"
+                                                elide: Text.ElideRight
+                                                // The narrow panels are short enough to give
+                                                // a long title a second line.
+                                                wrapMode: root.model.wide ? Text.NoWrap : Text.Wrap
+                                                maximumLineCount: root.model.wide ? 1 : 2
+                                                font.weight: Font.DemiBold
+                                                font.strikeout: row.done
+                                            }
+
+                                            Label {
+                                                id: meta
+
+                                                x: parent.width - width
+                                                y: 2
+                                                text: entry.entryData.meta ?? ""
+                                                color: entry.tint
+                                                font.pixelSize: 11
+                                            }
+
+                                            Rectangle {
+                                                y: name.height + 5
+                                                width: parent.width
+                                                height: 4
+                                                visible: row.hasMeter
+                                                radius: 2
+                                                color: "@field@"
+
+                                                Rectangle {
+                                                    width: parent.width * (entry.entryData.fraction ?? 0)
+                                                    height: 4
+                                                    radius: 2
+                                                    color: entry.tint
+                                                }
+                                            }
+
+                                            Label {
+                                                id: detail
+
+                                                y: parent.height - height
+                                                width: parent.width
+                                                visible: text !== ""
+                                                text: entry.entryData.detail ?? ""
+                                                color: root.toneColor(entry.entryData.detailTone ?? "subdued")
+                                                elide: Text.ElideRight
+                                                font.pixelSize: 11
+                                            }
+                                        }
+
+                                        Row {
+                                            x: parent.width - 8 - width
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            spacing: 10
+
+                                            Repeater {
+                                                model: row.buttons.length
+
+                                                GlyphButton {
+                                                    required property int index
+                                                    readonly property var button: row.buttons[index] ?? ({})
+
+                                                    glyph: button.icon ?? ""
+                                                    label: button.label ?? ""
+                                                    tint: root.toneColor(button.tone ?? "subdued")
+                                                    onPressed: root.run(button.command, entry.entryData.id, false, false)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Label {
+                        id: emptyLine
+
+                        width: parent.width
+                        height: 45
+                        visible: root.emptyText !== ""
+                        text: root.emptyText
+                        color: "@subdued@"
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+
+                    Label {
+                        id: footerLine
+
+                        x: 4
+                        width: parent.width - 8
+                        visible: root.footerText !== ""
+                        text: root.footerText
+                        color: "@subdued@"
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 12
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,5 +1,6 @@
 {
   config,
+  inputs,
   lib,
   pkgs,
   ...
@@ -7,9 +8,12 @@
 # Data backends shared by the desktop bars: the Quickshell bar on Linux and
 # the SketchyBar port on macOS render the same Notion todos, work tasks, timers
 # and Tern agents, so the helper executables and their secrets live here and
-# each bar only consumes `config.tomkoreny.bar-backends.helpers`.
+# each bar only consumes `config.tomkoreny.bar-backends.helpers`. panels.py
+# describes the panels both open from their items.
 let
   cfg = config.tomkoreny.bar-backends;
+  inherit (pkgs.stdenv.hostPlatform) isDarwin;
+  profileBin = name: "${config.home.profileDirectory}/bin/${name}";
   notionTodoAssigneeId = "c3045b6d-8e81-4f7a-a5fe-ebf07f041fef";
 
   timerHelper = pkgs.writeTextFile {
@@ -86,6 +90,93 @@ let
       ' <<<"$agents"
     '';
   };
+
+  # Brings an app's window forward on Hyprland, or starts the app.
+  showWindow = pkgs.writeShellApplication {
+    name = "show-window";
+    runtimeInputs = [
+      config.wayland.windowManager.hyprland.package
+      pkgs.jq
+      pkgs.util-linux
+      pkgs.uwsm
+    ];
+    text = ''
+      class="''${1:?window class}"
+      program="''${2:?program}"
+      if hyprctl clients -j | jq --exit-status --arg class "$class" 'any(.class == $class)' >/dev/null; then
+        hyprctl dispatch "hl.dsp.focus({ window = \"class:^$class$\" })"
+      else
+        setsid --fork uwsm app -- "$program" >/dev/null 2>&1
+      fi
+    '';
+  };
+
+  # The Herdr app's and Tern's programs through the profile, so a version bump
+  # does not rebuild the panels.
+  panelsConfig = pkgs.writeText "bar-panels-config.json" (
+    builtins.toJSON {
+      notion = lib.getExe notionTodoHelper;
+      work = lib.optionalString cfg.workTasks.enable "${workTaskHelper}/bin/work-tasks";
+      workLabel = cfg.workTasks.label;
+      timer = lib.getExe timerHelper;
+      omp = lib.getExe config.programs.omp.package;
+      herdr = lib.getExe inputs.herdr.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      herdrView = profileBin "herdr-view";
+      hc = lib.optionalString config.tomkoreny.herdr-app.enable (profileBin "hc");
+      herdrApp = lib.optionalString config.tomkoreny.herdr-app.enable (profileBin "herdr-app");
+      # macOS has no runtime directory, so herdr-core keeps its socket with its
+      # state there.
+      coreSocket =
+        if isDarwin then
+          "${config.xdg.stateHome}/herdr-core/default/default.sock"
+        else
+          "$XDG_RUNTIME_DIR/herdr-core/default.sock";
+      tern = lib.optionalString config.tomkoreny.tern.enable (profileBin "tern");
+      ternAgents = lib.optionalString config.tomkoreny.tern.enable (lib.getExe ternAgentsHelper);
+      openUrl = [ (if isDarwin then "/usr/bin/open" else lib.getExe' pkgs.xdg-utils "xdg-open") ];
+      showHerdrApp =
+        if isDarwin then
+          [
+            "/usr/bin/open"
+            "-b"
+            "dev.herdr.app"
+          ]
+        else
+          [
+            (lib.getExe showWindow)
+            "herdr-app"
+            (profileBin "herdr-app")
+          ];
+      showTern =
+        if isDarwin then
+          [
+            "/usr/bin/open"
+            "-b"
+            "so.stencil.tern"
+          ]
+        else
+          [
+            (lib.getExe showWindow)
+            "so.stencil.tern"
+            (profileBin "tern")
+          ];
+    }
+  );
+  # The macOS bar runs these every second or two, so the module is compiled
+  # here; unchecked, as the store's timestamps would make it look outdated.
+  panels =
+    pkgs.runCommand "bar-panels"
+      {
+        nativeBuildInputs = [ pkgs.makeWrapper ];
+        meta.mainProgram = "bar-panels";
+      }
+      ''
+        mkdir -p "$out/lib/bar-panels" "$out/bin"
+        substitute ${./panels.py} "$out/lib/bar-panels/panels.py" --replace-fail '@config@' '${panelsConfig}'
+        ${pkgs.python3}/bin/python3 -m compileall -q --invalidation-mode unchecked-hash "$out/lib/bar-panels"
+        makeWrapper ${pkgs.python3}/bin/python3 "$out/bin/bar-panels" \
+          --add-flags "$out/lib/bar-panels/panels.py"
+      '';
 in
 {
   options.tomkoreny.bar-backends = {
@@ -118,7 +209,7 @@ in
     helpers = lib.mkOption {
       type = lib.types.attrsOf lib.types.package;
       readOnly = true;
-      description = "Helper executables (timer, notion, work, ternAgents) for bar frontends to call";
+      description = "Helper executables (timer, notion, work, ternAgents, panels) for bar frontends to call";
     };
   };
 
@@ -139,6 +230,7 @@ in
       notion = notionTodoHelper;
       work = workTaskHelper;
       ternAgents = ternAgentsHelper;
+      inherit panels;
     };
 
     sops.secrets.notion-todos = {

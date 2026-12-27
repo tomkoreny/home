@@ -4,6 +4,7 @@ import QtQuick.Effects
 Item {
     id: aiLimitsHost
     required property var root
+    required property var panelController
 
     readonly property var providerLogos: ({
         "openai-codex": "@openaiLogo@",
@@ -91,12 +92,12 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: root.refreshAiUsage(true)
+        onClicked: panelController.toggle("ai", aiLimitsHost)
     }
 
     HoverPopover {
         anchorItem: aiLimitsMouse
-        hovered: aiLimitsMouse.containsMouse
+        hovered: aiLimitsMouse.containsMouse && !panelController.isOpen("ai")
         text: root.aiUsageTooltip()
         alignRight: true
     }

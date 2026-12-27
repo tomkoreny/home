@@ -8,33 +8,23 @@ on Linux (`notion-todos`, `work-tasks`, `quickshell-timer`, `tern-agents`,
 `herdr`, `omp`) and pushes the result back with `sketchybar --set`. Each run
 also publishes what the widget's panel shows (see `publish`); bar-panel draws
 it under the item and sends its actions back as `widgets.py <widget> <action>
-...`.
+...`. The panels' contents and most actions are in panels.py, which the
+Quickshell bar uses too.
 """
 
 import json
-import math
 import os
 import re
-import socket
 import subprocess
 import sys
 import time
-import unicodedata
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 
+import panels
+from panels import CONFIG, ICON_CLOSE, format_duration, format_remaining, run_json
+
 SKETCHYBAR = "@sketchybar@"
-NOTION = "@notion@"
-WORK = "@work@"  # empty when work tasks are disabled
-WORK_LABEL = "@workLabel@"
-TIMER = "@timer@"
-HERDR = "@herdr@"
-HERDR_VIEW = "@herdrView@"
-HC = "@hc@"  # empty when the Herdr app is disabled
-HERDR_APP = "@herdrApp@"
-TERN = "@tern@"  # empty when Tern is disabled
-TERN_AGENTS = "@ternAgents@"
-OMP = "@omp@"
 # <provider>-<tone>.png for every provider id and COLOR key: SketchyBar cannot
 # tint images, so the logos are pre-rendered in each status colour.
 LOGO_DIR = "@logoDir@"
@@ -61,17 +51,12 @@ COLOR = {
 WORKSPACES = [str(number) for number in range(1, 11)] + ["S"]
 
 AI_SLOTS = 4
-AI_PROVIDERS = {"openai-codex": ("Codex", ["7d"]), "anthropic": ("Claude", ["5h", "7d"])}
 
 ICON_CHECK = "\U000f012c"
-ICON_CLOSE = "\U000f0156"
 ICON_TIMER = "\U000f051b"
 ICON_BRIEFCASE = "\uf0b1"
 ICON_CLOCK = "\U000f0954"
 ICON_CALENDAR = "\U000f00ed"
-ICON_PAUSE = "\U000f03e4"
-ICON_PLAY = "\U000f040a"
-ICON_CONSOLE = "\U000f018d"
 ICON_FILE = "\U000f0219"
 ICON_BATTERY = ["\U000f008e"] + [chr(0xF007A + step) for step in range(9)] + ["\U000f0079"]
 ICON_BATTERY_CHARGING = "\U000f0084"
@@ -95,14 +80,10 @@ def query(name: str) -> dict:
         return {}
 
 
-class ActionFailed(Exception):
-    """An action from a panel failed; the panel shows the message."""
-
-
 def publish(widget: str, model: dict) -> None:
     """Leave the content of `widget`'s panel where bar-panel reads it.
 
-    panel.html lists the fields of a model. An open panel redraws when its
+    panels.py describes a model's fields. An open panel redraws when its
     file changes, so an unchanged model is not written again.
     """
     text = json.dumps(model, ensure_ascii=False, separators=(",", ":"))
@@ -129,41 +110,6 @@ def applescript(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def run_json(command: list[str], timeout: int = 45) -> dict | None:
-    try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        print(f"{command[0]}: {error}", file=sys.stderr)
-        return None
-    if result.returncode != 0:
-        print(result.stderr.strip(), file=sys.stderr)
-        return None
-    try:
-        return json.loads(result.stdout)
-    except json.JSONDecodeError:
-        return None
-
-
-def act(command: list[str], timeout: int = 45) -> dict:
-    """Run a backend command for a panel; its error message goes to the panel."""
-    try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise ActionFailed(str(error)) from error
-    if result.returncode != 0:
-        raise ActionFailed(result.stderr.strip())
-    return json.loads(result.stdout)
-
-
-def detach(command: list[str]) -> None:
-    subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-
-
-def open_url(url: str) -> None:
-    if url:
-        detach(["/usr/bin/open", url])
-
-
 def cache_path(name: str) -> Path:
     CACHE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     return CACHE_DIR / name
@@ -180,27 +126,6 @@ def write_cache(name: str, payload: dict) -> None:
     cache_path(name).write_text(json.dumps(payload, separators=(",", ":")))
 
 
-def format_duration(minutes: int) -> str:
-    """Compact reset countdown, mirroring the Quickshell bar (no spaces)."""
-    minutes = max(0, minutes)
-    days, rest = divmod(minutes, 1440)
-    hours, mins = divmod(rest, 60)
-    if days:
-        return f"{days}d{hours}h"
-    if hours:
-        return f"{hours}h{mins:02d}m"
-    return f"{mins}m"
-
-
-def format_remaining(milliseconds: int) -> str:
-    seconds = max(0, math.ceil(milliseconds / 1000))
-    hours, rest = divmod(seconds, 3600)
-    minutes, secs = divmod(rest, 60)
-    if hours:
-        return f"{hours}:{minutes:02d}:{secs:02d}"
-    return f"{minutes}:{secs:02d}"
-
-
 def show(name: str, visible: bool, *settings: str) -> None:
     sketchybar("--set", name, f"drawing={'on' if visible else 'off'}", *settings)
 
@@ -215,9 +140,9 @@ def aerospace_lines(*args: str) -> list[list[str]]:
     return [line.split("\t") for line in result.stdout.splitlines() if line]
 
 
-def spaces(args: list[str]) -> None:
+def spaces(action: str = "") -> None:
     """Show each monitor's occupied or visible workspaces, like WorkspaceStrip.qml."""
-    if args[:1] == ["click"]:
+    if action == "click":
         subprocess.run([AEROSPACE, "workspace", os.environ.get("NAME", "").removeprefix("space.")], check=False)
     if not AEROSPACE:
         sketchybar(*[arg for name in WORKSPACES for arg in ("--set", f"space.{name}", "drawing=off")],
@@ -283,7 +208,7 @@ def spaces(args: list[str]) -> None:
 # --- front app / clock / battery ---------------------------------------------
 
 
-def front_app(args: list[str]) -> None:
+def front_app() -> None:
     name = os.environ.get("INFO", "")
     if not name:
         # Routine and startup runs have no $INFO. lsappinfo needs no Automation
@@ -299,13 +224,13 @@ def front_app(args: list[str]) -> None:
         sketchybar("--set", "front_app", f"label={name}")
 
 
-def clock(args: list[str]) -> None:
+def clock() -> None:
     now = datetime.now()
     sketchybar("--set", "clock", f"label={ICON_CLOCK} {now:%H:%M}  {ICON_CALENDAR} {now:%a %-d %b}")
     publish("clock", {"title": f"{now:%A, %-d %B %Y}"})
 
 
-def battery(args: list[str]) -> None:
+def battery() -> None:
     result = subprocess.run(["/usr/bin/pmset", "-g", "batt"], capture_output=True, text=True, check=False)
     # The state between the percentage and the next `;` is lowercase
     # ("charging", "discharging", "charged") or "AC attached" while the
@@ -323,180 +248,25 @@ def battery(args: list[str]) -> None:
 
 # --- herdr -------------------------------------------------------------------
 
-# The π item counts both Herdrs and Tern, as the Quickshell bar does: the TUI's
-# server, the Herdr app's herdr-core and Tern, each while it runs. macOS has no
-# runtime directory, so herdr-core keeps its socket with its state.
-CORE_SOCKET = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "herdr-core/default/default.sock"
 
-
-def app_terminals() -> list[dict] | None:
-    """The Herdr app's live terminals, or None while its herdr-core is not running.
-
-    `hc` starts herdr-core when none runs, and a starting core brings back
-    every kept terminal, whose OMP sessions herdr-omp-resume then reopens.
-    The bar only looks: it asks a core that already answers on its socket.
-    """
-    if not HC:
-        return None
-    try:
-        with socket.socket(socket.AF_UNIX) as probe:
-            probe.settimeout(2)
-            probe.connect(str(CORE_SOCKET))
-    except OSError:
-        return None
-    payload = run_json([HC, "ls", "--json"], timeout=10)
-    return None if payload is None else payload.get("terminals") or []
-
-
-def tern_agents() -> list[dict] | None:
-    """Tern's agents, or None while it is not running."""
-    return run_json([TERN_AGENTS, "--list"], timeout=10) if TERN_AGENTS else None
-
-
-OPEN_HERDR_APP = ["/usr/bin/open", "-b", "dev.herdr.app"]
-OPEN_TERN = ["/usr/bin/open", "-b", "so.stencil.tern"]
-
-
-def show_in_app(open_app: list[str], focus: list[str]) -> None:
-    """Bring an app forward and show one of its agents.
-
-    The app comes first: with its window closed nothing answers `focus`, and
-    the agent asked for would be lost. A Herdr window that has just opened
-    refuses for about a second more, until it has loaded the terminals
-    (measured from a cold start: no window at 0 s, "no running terminal" at
-    0.6 s, shown at 1.3 s), so the request is repeated until it is taken.
-    """
-    subprocess.run(open_app, check=False)
-    deadline = time.monotonic() + 10
-    while True:
-        try:
-            shown = subprocess.run(focus, capture_output=True, timeout=10, check=False).returncode == 0
-        except (OSError, subprocess.TimeoutExpired):
-            shown = False
-        if shown or time.monotonic() >= deadline:
-            return
-        time.sleep(0.3)
-
-
-# The panel's sections, most urgent first: (state, heading, tone).
-AGENT_SECTIONS = (
-    ("blocked", "Waiting for you", "muted"),
-    ("working", "Working", "accent"),
-    ("unread", "Finished, not seen yet", "text"),
-    ("idle", "Idle", "subdued"),
-    ("terminal", "Terminals", "subdued"),
-)
-# What each program calls those states. A Herdr terminal that reports an error
-# waits for the user as a blocked one does; "done" is Herdr's word for a
-# finished agent nobody has looked at.
-AGENT_STATES = {
-    "blocked": "blocked",
-    "error": "blocked",
-    "waiting_input": "blocked",
-    "working": "working",
-    "done": "unread",
-    "idle": "idle",
-}
-
-
-def short_path(path: str) -> str:
-    """A path with this or another machine's home folder as ~."""
-    return re.sub(r"^/(?:Users|home)/[^/]+", "~", path)
-
-
-def agent_row(state: str, title: str, path: str, place: str, command: list[str]) -> dict:
-    # Tern's titles start with the icon the agent picked for its thread.
-    icon = "π"
-    if title and unicodedata.category(title[0]) == "Co":
-        icon, title = title[0], title[1:].strip()
-    row = {
-        "id": " ".join(command),
-        "icon": ICON_CONSOLE if state == "terminal" else icon,
-        "title": title,
-        "detail": short_path(path),
-        "meta": place,
-        "command": command,
-        "closes": True,
-    }
-    if state == "terminal":
-        row["hidden"] = True
-    return row
-
-
-def herdr(args: list[str]) -> None:
-    if args[:1] == ["pane"]:
-        detach([HERDR_VIEW, args[1]])
-        return
-    if args[:1] == ["terminal"]:
-        show_in_app(OPEN_HERDR_APP, [HERDR_APP, "do", "agent.focus", "--terminal", args[1]])
-        return
-    if args[:1] == ["tern"]:
-        show_in_app(OPEN_TERN, [TERN, "focus", "--window", args[1], args[2]])
-        return
-
-    payload = run_json([HERDR, "api", "snapshot"], timeout=10)
-    snapshot = (payload or {}).get("result", {}).get("snapshot")
-    terminals = app_terminals()
-    tern = tern_agents()
-    if snapshot is None and terminals is None and tern is None:
+def herdr() -> None:
+    model, counts = panels.agents()
+    publish("herdr", model)
+    if counts is None:
         sketchybar("--set", "herdr", "label=π –", f"label.color={COLOR['subdued']}")
-        publish("herdr", {"title": "Agents", "empty": "Neither Herdr nor Tern is running"})
         return
-
-    agents = []  # (state, row)
-    for pane in (snapshot or {}).get("panes") or []:
-        pane_id = pane.get("pane_id", "")
-        state = AGENT_STATES.get(pane.get("agent_status"), "terminal")
-        title = pane.get("terminal_title_stripped") or pane.get("terminal_title") or pane.get("agent") or pane_id
-        agents.append((state, agent_row(state, title, pane.get("cwd") or "", "Herdr", ["herdr", "pane", pane_id])))
-    for terminal in terminals or []:
-        address = terminal.get("address", "")
-        # A terminal is an agent once its program reports a status.
-        state = AGENT_STATES.get(terminal.get("status"), "terminal")
-        title = terminal.get("name") or terminal.get("where") or address
-        # A terminal on another machine is addressed as machine/t7.
-        place = " on ".join(filter(None, ["Herdr app", address.rpartition("/")[0]]))
-        agents.append((state, agent_row(state, title, terminal.get("cwd") or "", place, ["herdr", "terminal", address])))
-    for agent in tern or []:
-        state = AGENT_STATES.get(agent["state"], "idle")
-        if state == "idle" and agent["alert"]:
-            state = "unread"
-        place = "Tern, remote" if agent["host"] else "Tern"
-        command = ["herdr", "tern", agent["window"], str(agent["pane"])]
-        agents.append((state, agent_row(state, agent["title"], agent["cwd"], place, command)))
-
-    count = {state: sum(1 for found, _ in agents if found == state) for state, _, _ in AGENT_SECTIONS}
-    working, blocked = count["working"], count["blocked"]
+    working, blocked = counts["working"], counts["blocked"]
     label = f"π {working}  {ICON_CLOSE} {blocked}" if blocked else f"π {working}"
     color = COLOR["muted"] if blocked else COLOR["accent"] if working else COLOR["subdued"]
     sketchybar("--set", "herdr", f"label={label}", f"label.color={color}")
-
-    sections = []
-    for state, heading, tone in AGENT_SECTIONS:
-        rows = [{**row, "tone": tone} for found, row in agents if found == state]
-        if rows:
-            sections.append({"title": heading, "note": str(len(rows)), "tone": tone, "rows": rows})
-    model = {
-        "title": "Agents",
-        "wide": True,
-        "search": "Search agents and terminals",
-        "sections": sections,
-        "empty": "No agents",
-    }
-    if count["terminal"]:
-        plural = "" if count["terminal"] == 1 else "s"
-        model["footer"] = f"Search also finds {count['terminal']} terminal{plural} without an agent"
-    publish("herdr", model)
 
 
 # --- timers ------------------------------------------------------------------
 
 
-def timers(args: list[str]) -> None:
-    if args:  # add, pause, resume or cancel, as the backend names them
-        act([TIMER, *args], timeout=10)
+def timers() -> None:
     # `tick` also sweeps expired timers.
-    snapshot = run_json([TIMER, "tick"], timeout=10)
+    snapshot = run_json([CONFIG["timer"], "tick"], timeout=10)
     if snapshot is None:
         sketchybar("--set", "timers", f"label={ICON_TIMER} !", f"label.color={COLOR['muted']}")
         return
@@ -514,71 +284,10 @@ def timers(args: list[str]) -> None:
     else:
         label, color = ICON_TIMER, COLOR["subdued"]
     sketchybar("--set", "timers", f"label={label}", f"label.color={color}")
-
-    rows = []
-    for timer in active:
-        paused = timer["paused"]
-        toggle = (
-            {"icon": ICON_PLAY, "label": "Resume", "command": ["timers", "resume", timer["id"]]}
-            if paused
-            else {"icon": ICON_PAUSE, "label": "Pause", "command": ["timers", "pause", timer["id"]]}
-        )
-        cancel = {"icon": ICON_CLOSE, "label": "Cancel", "tone": "muted", "command": ["timers", "cancel", timer["id"]]}
-        remaining = format_remaining(timer["remainingMs"])
-        rows.append(
-            {
-                "id": timer["id"],
-                "title": timer["name"],
-                "detail": f"{remaining}, paused" if paused else remaining,
-                "detailTone": "subdued" if paused else "accent",
-                "buttons": [toggle, cancel],
-            }
-        )
-    publish(
-        "timers",
-        {
-            "title": "Timers",
-            "status": f"{len(active)} active" if active else "",
-            "input": {
-                "placeholder": "20m pasta",
-                "button": "Add",
-                "command": ["timers", "add"],
-                "presets": ["5m", "10m", "25m", "1h"],
-            },
-            "sections": [{"rows": rows}],
-            "empty": "No active timers",
-        },
-    )
+    publish("timers", panels.timers_model(snapshot))
 
 
 # --- AI usage ----------------------------------------------------------------
-
-
-def ai_accounts(payload: dict) -> list[dict]:
-    accounts = []
-    for index, report in enumerate(payload.get("reports") or []):
-        provider = report.get("provider")
-        if provider not in AI_PROVIDERS:
-            continue
-        limits = [
-            limit
-            for limit in report.get("limits") or []
-            if isinstance((limit.get("amount") or {}).get("remaining"), (int, float))
-        ]
-        if not limits:
-            continue
-        metadata = report.get("metadata") or {}
-        accounts.append(
-            {
-                "provider": provider,
-                "email": metadata.get("email") or "",
-                "key": f"{provider}:{metadata.get('accountId') or metadata.get('email') or index}",
-                "limits": limits,
-            }
-        )
-    order = list(AI_PROVIDERS)
-    accounts.sort(key=lambda account: (order.index(account["provider"]), account["email"]))
-    return accounts
 
 
 def ai_window(account: dict, window_id: str) -> dict:
@@ -587,16 +296,6 @@ def ai_window(account: dict, window_id: str) -> dict:
         if scope.get("windowId") == window_id and not scope.get("tier") and not scope.get("modelId"):
             return {"remaining": limit["amount"]["remaining"], "resetsAt": (limit.get("window") or {}).get("resetsAt")}
     return {"remaining": None, "resetsAt": None}
-
-
-def ai_tone(remaining: float | None) -> str:
-    if remaining is None:
-        return "subdued"
-    if remaining <= 10:
-        return "muted"
-    if remaining <= 25:
-        return "accent"
-    return "text"
 
 
 def label_width(name: str) -> int:
@@ -634,19 +333,15 @@ def stack_lines(slot: int, lines: list[tuple[str, str]]) -> None:
     sketchybar("--set", top, f"label.width={width}", "--set", bottom, f"label.width={width}")
 
 
-def ai_usage(args: list[str]) -> None:
-    if args[:1] == ["refresh"]:
-        subprocess.run([OMP, "usage", "invalidate"], capture_output=True, check=False)
-
-    payload = run_json([OMP, "usage", "--json"], timeout=50)
+def ai_usage() -> None:
+    payload = run_json([CONFIG["omp"], "usage", "--json"], timeout=50)
     stale = payload is None
     if payload is None:
         payload = read_cache("ai-usage.json") or {}
     else:
         write_cache("ai-usage.json", payload)
-    accounts = ai_accounts(payload)
+    accounts = panels.ai_accounts(payload)
     now = int(time.time() * 1000)
-    generated = payload.get("generatedAt") or now
 
     for slot in range(AI_SLOTS):
         item = f"ai.{slot}"
@@ -654,7 +349,7 @@ def ai_usage(args: list[str]) -> None:
             sketchybar(*[arg for part in (item, f"{item}.top", f"{item}.bot") for arg in ("--set", part, "drawing=off")])
             continue
         account = accounts[slot]
-        provider_label, windows = AI_PROVIDERS[account["provider"]]
+        _, windows = panels.AI_PROVIDERS[account["provider"]]
         lines = []
         worst = None
         for window_id in windows:
@@ -664,126 +359,39 @@ def ai_usage(args: list[str]) -> None:
                 lines.append([f"{icon} --", "subdued"])
             else:
                 reset = format_duration((window["resetsAt"] - now) // 60_000) if window["resetsAt"] else "--"
-                lines.append([f"{icon} {round(window['remaining'])}% {reset}", ai_tone(window["remaining"])])
+                lines.append([f"{icon} {round(window['remaining'])}% {reset}", panels.ai_tone(window["remaining"])])
                 worst = window["remaining"] if worst is None else min(worst, window["remaining"])
         if stale:
             lines[-1][0] += f" {ICON_CLOSE}"
-        show(item, True, f"icon.background.image={LOGO_DIR}/{account['provider']}-{ai_tone(worst)}.png")
+        show(item, True, f"icon.background.image={LOGO_DIR}/{account['provider']}-{panels.ai_tone(worst)}.png")
         stack_lines(slot, [tuple(line) for line in lines])
-
-    sections = []
-    for account in accounts:
-        rows = []
-        for limit in account["limits"]:
-            resets_at = (limit.get("window") or {}).get("resetsAt")
-            if resets_at:
-                when = datetime.fromtimestamp(resets_at / 1000)
-                detail = f"Resets in {format_duration((resets_at - now) // 60_000)}, {when:%a %-d %b %H:%M}"
-            else:
-                detail = "No reset time reported"
-            remaining = limit["amount"]["remaining"]
-            label = limit.get("label", "?")
-            rows.append(
-                {
-                    "id": f"{account['key']} {limit.get('id', label)}",
-                    "title": label,
-                    "meta": f"{round(remaining)}% left",
-                    "tone": ai_tone(remaining),
-                    "fraction": min(1, max(0, remaining / 100)),
-                    "detail": detail,
-                }
-            )
-        sections.append({"title": AI_PROVIDERS[account["provider"]][0], "note": account["email"], "tone": "text", "rows": rows})
-    updated = f"{datetime.fromtimestamp(generated / 1000):%H:%M}"
-    publish(
-        "ai",
-        {
-            "title": "AI limits",
-            "status": f"Not refreshed since {updated}" if stale else f"Updated {updated}",
-            "tone": "muted" if stale else "subdued",
-            "refresh": ["ai", "refresh"],
-            "sections": sections,
-            "empty": "No usage reported",
-        },
-    )
+    publish("ai", panels.ai_model(payload, stale))
 
 
 # --- Notion todos ------------------------------------------------------------
 
 
-def todo_sort_key(item: dict) -> tuple:
-    return (item.get("due") or "9999-99-99", (item.get("title") or "").lower())
-
-
-def todo_row(item: dict, done: bool = False) -> dict:
-    task = item.get("id", "")
-    due = item.get("due") or ""
-    row = {
-        "id": task,
-        "title": item.get("title") or "Untitled",
-        "command": ["todos", "open", item.get("url", "")],
-        "label": "Open in Notion",
-        "closes": True,
-        "tone": "subdued" if done else "muted" if item.get("overdue") else "accent",
-        "check": (
-            {"label": "Reopen", "command": ["todos", "reopen", task], "done": True}
-            if done
-            else {"label": "Complete", "command": ["todos", "complete", task]}
-        ),
-    }
-    if item.get("overdue") and not done:
-        row["detail"] = f"Due {date.fromisoformat(due[:10]):%a %-d %b}"
-        row["detailTone"] = "muted"
-    return row
-
-
-def todos(args: list[str]) -> None:
-    if args[:1] == ["open"]:
-        open_url(args[1])
-        return
-    if args:  # create, complete or reopen, as the backend names them
-        act([NOTION, *args])
-
-    payload = run_json([NOTION, "list"]) or {"stale": True, "error": "notion-todos failed"}
-    items = sorted(payload.get("items") or [], key=todo_sort_key)
+def todos() -> None:
+    payload = run_json([CONFIG["notion"], "list"]) or {"error": "notion-todos failed"}
+    items = payload.get("items") or []
     today = datetime.now().strftime("%Y-%m-%d")
-    due_today = [item for item in items if not item.get("overdue")]
-    overdue = [item for item in items if item.get("overdue")]
     today_count = sum(1 for item in items if item.get("due") == today)
-    label = f"{ICON_CHECK} {today_count}  {ICON_CLOSE} {len(overdue)}" if overdue else f"{ICON_CHECK} {today_count}"
-    color = COLOR["muted"] if overdue else COLOR["accent"] if today_count else COLOR["subdued"]
+    overdue_count = sum(1 for item in items if item.get("overdue"))
+    label = f"{ICON_CHECK} {today_count}  {ICON_CLOSE} {overdue_count}" if overdue_count else f"{ICON_CHECK} {today_count}"
+    color = COLOR["muted"] if overdue_count else COLOR["accent"] if today_count else COLOR["subdued"]
     sketchybar("--set", "todos", f"label={label}", f"label.color={color}")
-
-    done = payload.get("completedToday") or []
-    model = {
-        "title": "Tasks",
-        "input": {"placeholder": "Call the vet @fri !high", "button": "Add", "command": ["todos", "create"]},
-        "sections": [
-            {"title": "Overdue", "note": str(len(overdue)), "tone": "muted", "rows": [todo_row(item) for item in overdue]},
-            {"title": "Today", "note": str(len(due_today)), "tone": "text", "rows": [todo_row(item) for item in due_today]},
-            {"title": "Done today", "note": str(len(done)), "rows": [todo_row(item, done=True) for item in done]},
-        ],
-        "empty": "Nothing due today",
-        "refresh": ["todos"],
-    }
-    if payload.get("stale"):
-        model["lines"] = [{"text": f"Notion did not answer: {payload.get('error') or 'waiting for refresh'}", "tone": "muted"}]
-    publish("todos", model)
+    publish("todos", panels.todos_model(payload))
 
 
 # --- work tasks --------------------------------------------------------------
 
 
-def work(args: list[str]) -> None:
-    if not WORK:
+def work() -> None:
+    if not CONFIG["work"]:
         show("work", False)
         show("sep.work", False)
         return
-    if args[:1] == ["open"]:
-        open_url(args[1])
-        return
-
-    payload = run_json([WORK, "list"], timeout=55) or {"items": [], "stale": True, "error": "work-tasks failed", "events": []}
+    payload = run_json([CONFIG["work"], "list"], timeout=55) or {"stale": True, "error": "work-tasks failed"}
     for event in payload.get("events") or []:
         if event.get("kind") == "assigned":
             notify("Assigned to you", event.get("title", ""))
@@ -794,31 +402,7 @@ def work(args: list[str]) -> None:
     color = COLOR["muted"] if stale else COLOR["accent"]
     show("work", visible, f"label={label}", f"label.color={color}")
     show("sep.work", visible)
-
-    model = {
-        "title": WORK_LABEL,
-        "status": f"{len(items)} assigned to you" if items else "",
-        "refresh": ["work"],
-        "sections": [
-            {
-                "rows": [
-                    {
-                        "id": item.get("id", ""),
-                        "title": item.get("title", ""),
-                        "detail": item.get("statusName", ""),
-                        "command": ["work", "open", item.get("url", "")],
-                        "label": f"Open in {WORK_LABEL}",
-                        "closes": True,
-                    }
-                    for item in items
-                ]
-            }
-        ],
-        "empty": "No tasks assigned to you",
-    }
-    if stale:
-        model["lines"] = [{"text": f"{WORK_LABEL} did not answer: {payload.get('error') or 'waiting for refresh'}", "tone": "muted"}]
-    publish("work", model)
+    publish("work", panels.work_model(payload))
 
 
 # --- warnings about scheduled jobs --------------------------------------------
@@ -858,7 +442,7 @@ def revision_text(status: dict) -> str:
 
 def status_warning(
     item: str,
-    args: list[str],
+    action: str,
     *,
     status_path: str,
     log_path: str,
@@ -876,8 +460,8 @@ def status_warning(
     unreadable record also shows `no <item>` once the Mac has been up for
     `missing_grace_seconds`, and stays hidden at 0.
     """
-    if args[:1] == ["log"]:
-        detach(["ghostty", "-e", "/usr/bin/less", "+G", log_path])
+    if action == "log":
+        panels.detach(["ghostty", "-e", "/usr/bin/less", "+G", log_path])
         return
     try:
         status = json.loads(Path(status_path).read_text())
@@ -937,13 +521,13 @@ def status_warning(
     )
 
 
-def upgrade(args: list[str]) -> None:
+def upgrade(action: str = "") -> None:
     """The agent runs every 30 minutes; a day without a finished run means it
     has stalled, as on Linux. Runs it skips write no record, so having none at
     all two hours after boot means it has not got through a single one."""
     status_warning(
         "upgrade",
-        args,
+        action,
         status_path=UPGRADE_STATUS,
         log_path=UPGRADE_LOG,
         title="macOS auto-upgrade",
@@ -953,14 +537,14 @@ def upgrade(args: list[str]) -> None:
     )
 
 
-def backup(args: list[str]) -> None:
+def backup(action: str = "") -> None:
     """The backup only runs at home, so it may rightly skip days; a week
     without one, or none at all yet, is worth a warning."""
     if not BACKUP_STATUS:
         return
     status_warning(
         "backup",
-        args,
+        action,
         status_path=BACKUP_STATUS,
         log_path=BACKUP_LOG,
         title="Mac backup",
@@ -983,16 +567,23 @@ WIDGETS = {
     "backup": backup,
 }
 
+# Widgets whose panel commands panels.py carries out.
+PANEL_ACTIONS = {"herdr", "timers", "ai", "todos", "work"}
+
 
 def main() -> None:
     if len(sys.argv) < 2 or sys.argv[1] not in WIDGETS:
         print(f"usage: widgets.py {{{'|'.join(WIDGETS)}}} [action ...]", file=sys.stderr)
         sys.exit(2)
-    try:
-        WIDGETS[sys.argv[1]](sys.argv[2:])
-    except ActionFailed as error:
-        print(error, file=sys.stderr)
-        sys.exit(1)
+    widget, *command = sys.argv[1:]
+    if command and widget in PANEL_ACTIONS:
+        try:
+            if not panels.perform(widget, *command):
+                return
+        except panels.ActionFailed as error:
+            sys.exit(str(error))
+        command = []
+    WIDGETS[widget](*command)
 
 
 if __name__ == "__main__":

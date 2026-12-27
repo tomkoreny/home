@@ -42,7 +42,7 @@ Scope {
     }
 
     function refresh(): void {
-        if (!backend.running && !commandQueue.some(request => request.action === "list")) {
+        if (!commandQueue.some(request => request.action === "list")) {
             loading = items.length === 0;
             enqueue("list", [], null);
         }

@@ -50,7 +50,7 @@ ShellRoot {
     property var aiUsageAccounts: []
     property bool aiUsageStale: false
     property real aiUsageUpdatedAt: 0
-    property var timerAnchor: null
+    property var panelAnchors: ({})
     property var headsetAnchor: null
     property var volumeAnchor: null
 
@@ -413,6 +413,7 @@ ShellRoot {
         id: backupStatus
         statusFile: "/var/lib/desktop-backup/status.json"
         subject: "Desktop backup"
+        label: "backup"
         unit: "restic-backups-desktop.service"
         // Nightly, with a catch-up at boot: two missed nights mean it stalled.
         staleSeconds: 50 * 60 * 60
@@ -461,12 +462,43 @@ ShellRoot {
         service: workTasks
         overlayController: overlays
     }
-    TimerPopup {
-        id: timerPopup
+    BarPanel {
+        id: barPanel
 
-        service: timers
         overlayController: overlays
-        anchorItem: root.timerAnchor
+        anchors: root.panelAnchors
+        barHeight: root.barHeight
+        ownModels: ({ upgrade: upgradeStatus.panel, backup: backupStatus.panel })
+        warnings: ({
+            todos: todos.stale && todos.error !== "" ? `Notion did not answer: ${todos.error}` : "",
+            work: workTasks.stale && workTasks.error !== "" ? `${@workProviderLabel@} did not answer: ${workTasks.error}` : ""
+        })
+        onUpdateRequested: widget => {
+            if (widget === "timers")
+                timers.refresh();
+            else if (widget === "ai")
+                root.refreshAiUsage(false);
+            else if (widget === "todos")
+                todos.refresh();
+            else if (widget === "work")
+                workTasks.refresh();
+        }
+        onLogRequested: widget => (widget === "backup" ? backupStatus : upgradeStatus).openLog()
+    }
+    // The tasks' panels are read from what these services last fetched.
+    Connections {
+        target: todos
+
+        function onUpdatedAtChanged(): void {
+            barPanel.refresh("todos");
+        }
+    }
+    Connections {
+        target: workTasks
+
+        function onItemsChanged(): void {
+            barPanel.refresh("work");
+        }
     }
     HeadsetSettingsPopup {
         id: headsetPopup
@@ -519,11 +551,14 @@ ShellRoot {
         }
     }
     IpcHandler {
-        target: "timers"
+        target: "panel"
 
-        function popup(): bool {
-            timerPopup.toggle();
-            return timerPopup.shown;
+        // herdr, timers, ai, todos, work, upgrade or backup
+        function toggle(widget: string): bool {
+            const known = ["herdr", "timers", "ai", "todos", "work", "upgrade", "backup"].includes(widget);
+            if (known)
+                barPanel.toggle(widget, null);
+            return known;
         }
     }
     IpcHandler {
@@ -591,19 +626,16 @@ ShellRoot {
         DesktopBar {
             shellRoot: root
             clockService: clock
-            launcherController: launcher
             notificationService: notifications
             headsetService: headset
             upgradeStatusService: upgradeStatus
             backupStatusService: backupStatus
             overlayController: overlays
-            timerPopupController: timerPopup
+            panelController: barPanel
             headsetPopupController: headsetPopup
             volumePopupController: volumePopup
             timerService: timers
-            todoManagerController: todoManager
             todoService: todos
-            workManagerController: workManager
             workService: workTasks
             usageService: systemUsage
         }

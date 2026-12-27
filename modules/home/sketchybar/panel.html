@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <title>Bar panel</title>
 <style>
-  /* Sizes and colours follow TimerPopup.qml and TodoPanel.qml. */
+  /* BarPanel.qml draws the same panels on Linux with the same sizes. */
   :root {
     --accent: @accent@;
     --accent-surface: color-mix(in srgb, @accent@ 20%, transparent);
@@ -90,6 +90,8 @@
   #error { color: var(--muted); }
   footer { color: var(--subdued); }
 
+  /* At the full height only the list gives way. */
+  #card > :not(#list) { flex: none; }
   #list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   #list h2 { padding: 0 4px 4px; font-size: 12px; font-weight: 600; display: flex; justify-content: space-between; gap: 12px; }
   #list h2 span { font-weight: 400; color: var(--subdued); }
@@ -146,22 +148,7 @@
 <script>
   "use strict";
 
-  // widgets.py describes each panel; this page only draws the description:
-  //   title, status, tone, wide      header; `wide` for rows with long titles
-  //   refresh                        command behind the refresh button
-  //   search                         placeholder of a field that filters the rows
-  //   input {placeholder, button, command, presets}
-  //                                  a field whose text is appended to `command`
-  //   lines [{text, tone}]           text above the rows
-  //   sections [{title, note, tone, rows}]
-  //   empty, footer                  text without rows, and below them
-  // and each row:
-  //   id, title, detail, detailTone, meta, icon, tone, fraction (a 0..1 meter)
-  //   command, label                 what clicking it runs, and that in words
-  //   closes                         the command shows another app
-  //   check {command, label, done}   a checkbox with its own command
-  //   buttons [{icon, label, command, tone}]
-  //   hidden                         listed only while a search matches it
+  // Draws what bar-backends/panels.py describes; its docstring lists the fields.
   const panel = (() => {
     const $ = id => document.getElementById(id);
     const send = message => window.webkit?.messageHandlers.bar?.postMessage(message);
@@ -418,7 +405,10 @@
       },
       update(text) {
         model = JSON.parse(text);
+        const fieldless = $("form").hidden;
         draw();
+        // Opened before its contents were first published.
+        if (fieldless) $("input").focus();
       },
       finished(id, error) {
         const finished = runs.get(id);

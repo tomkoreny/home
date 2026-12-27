@@ -24,10 +24,11 @@ adding another hard-coded visual convention.
 | Herdr panes | `Super + H` or `h query` | `Launcher.qml`, `LauncherData.qml` |
 | Cameras | `Super + U` or `cam query` | `Launcher.qml`, `LauncherData.qml` |
 | Clipboard history | `Super + Shift + V` or `clip query` | `Launcher.qml`, `LauncherData.qml` |
-| Timer creation | Click the timer in the bar or enter `timer 20m pasta` | `TimerPopup.qml`, `TimerService.qml`, `timer-backend.py` |
-| Notion task manager | `Super + T` or click the task count in the bar | `TodoManager.qml`, `notion-todos.py` |
+| Bar panels | Click the agents, timers, AI limits, tasks, or a warning in the bar | `BarPanel.qml`, `bar-backends/panels.py` |
+| Timer creation | Click the timer in the bar or enter `timer 20m pasta` | `BarPanel.qml`, `TimerService.qml`, `timer-backend.py` |
+| Notion task manager | `Super + T` | `TodoManager.qml`, `notion-todos.py` |
 | Direct task capture | `Super + Shift + T` | `TodoManager.qml`, `notion-todos.py` |
-| Work task manager | `Super + W` or click the briefcase count | `WorkTaskManager.qml`, `WorkTaskService.qml`, `work-tasks.py`, `mantis_tasks.py` |
+| Work task manager | `Super + W` | `WorkTaskManager.qml`, `WorkTaskService.qml`, `work-tasks.py`, `mantis_tasks.py` |
 | Notification centre | `Super + N` or click the bell | `Notifications.qml`, `NotificationCard.qml` |
 | Sound popover | Click the volume in the bar | `VolumePopup.qml` |
 | Arctis headset settings | Click the headset battery icons in the bar | `HeadsetSettingsPopup.qml`, `HeadsetService.qml`, `arctis.py` |
@@ -63,13 +64,13 @@ follows:
 
 | Widget | Display | Interaction |
 | --- | --- | --- |
-| NixOS upgrade | Red `upgrade` when the last hourly auto-upgrade failed, or `no upgrade` when none has finished for 24 hours or no status record exists three hours after boot; hidden otherwise | Click to open the `nixos-upgrade.service` journal; hover for the first Nix error, the revision the run was for, and the time of the last successful upgrade. |
-| Desktop backup | Red `backup` when the last nightly restic backup failed, or `no backup` when none has finished for 50 hours; hidden otherwise | Click to open the `restic-backups-desktop.service` journal; hover for the first error and the time of the last successful backup. |
-| Herdr | Working-agent count and blocked count across the Herdr TUI, the Herdr app, and Tern | Click to open the Herdr launcher mode; hover for the working/blocked/idle summary of each. |
-| Timers | Remaining time for the next running timer and `+N` for additional timers | Click to open the timer popup. |
-| AI limits | OpenAI Codex weekly limit and Claude five-hour/weekly limits, including compact reset times | Click to invalidate and refresh OMP usage; hover for every reported limit and exact reset time. |
-| Notion tasks | Today count and, when non-zero, overdue count | Click to open the focused task manager; hover for freshness or cache errors. |
-| Work tasks | Briefcase and actionable assigned count; hidden at zero | Click to open the separate manager; hover for provider and freshness. |
+| NixOS upgrade | Red `upgrade` when the last hourly auto-upgrade failed, or `no upgrade` when none has finished for 24 hours or no status record exists three hours after boot; hidden otherwise | Click to open its panel, which leads to the `nixos-upgrade.service` journal; hover for the first Nix error, the revision the run was for, and the time of the last successful upgrade. |
+| Desktop backup | Red `backup` when the last nightly restic backup failed, or `no backup` when none has finished for 50 hours; hidden otherwise | Click to open its panel, which leads to the `restic-backups-desktop.service` journal; hover for the first error and the time of the last successful backup. |
+| Herdr | Working-agent count and blocked count across the Herdr TUI, the Herdr app, and Tern | Click to open the agents panel; hover for the working/blocked/idle summary of each. |
+| Timers | Remaining time for the next running timer and `+N` for additional timers | Click to open the timers panel. |
+| AI limits | OpenAI Codex weekly limit and Claude five-hour/weekly limits, including compact reset times | Click to open the limits panel, whose refresh button invalidates OMP usage; hover for every reported limit and exact reset time. |
+| Notion tasks | Today count and, when non-zero, overdue count | Click to open the tasks panel; hover for freshness or cache errors. |
+| Work tasks | Briefcase and actionable assigned count; hidden at zero | Click to open the work tasks panel; hover for provider and freshness. |
 | Audio | PipeWire default-sink volume and mute state, then the Arctis headset battery while the headset is on and the spare battery charging in its base | Click the volume to open the sound popover; middle-click to toggle mute; click a battery to open the Arctis settings; hover for the volume and both batteries. |
 | System tray | Quickshell system-tray items | Left click activates, middle click performs secondary activation, and right click opens the nested menu. |
 | Clock | Time and abbreviated date; hidden while the Arctis base answers, because its OLED shows the clock | Click to toggle seconds; hover for the full date. |
@@ -101,6 +102,34 @@ existed shows no revision. A missing or unreadable upgrade record stays hidden
 for three hours after boot, then shows `no upgrade` with the same weight as a
 stale record and, like it, without a notification. The backup widget still
 hides a missing record.
+
+### Panels
+
+The agents, timers, AI limits, Notion tasks, work tasks, and warnings each open
+a panel under their bar item. A second click, a click elsewhere, or `Escape`
+closes it, and a click on another item opens that one instead. The same panels
+open on macOS: `bar-backends/panels.py` describes what each shows and carries
+out its commands, and `BarPanel.qml` here and `sketchybar/panel.html` there draw
+that description with the same sizes. Change the two together.
+
+| Panel | Shows | Actions |
+| --- | --- | --- |
+| agents | agents of the Herdr TUI, the Herdr app, and Tern in one list: waiting for you, working, finished but not seen yet, idle. Terminals without an agent are listed only while a search matches them | click or `Enter` opens it where it runs: a TUI pane with `herdr-view` in Ghostty, the others in their app, which comes forward |
+| timers | each timer with its remaining time | the field (`20m pasta`) or a preset adds one; buttons pause, resume, and cancel |
+| AI limits | every limit of every account with what is left and when it resets | refresh runs `omp usage invalidate` |
+| Notion tasks | overdue tasks, today's, and those completed today from this machine | the field adds a task (see [Capture](#capture) for its tokens); the checkbox completes or reopens; the title opens Notion |
+| work tasks | actionable tasks with their status | the title opens the issue; refresh |
+| upgrade, backup | age, revision, first error line, and last success of the unit | opens the unit's log |
+
+The search in the agents panel ignores case and diacritics. `Down` and `Up`, or
+`Ctrl + N` and `Ctrl + P`, move through the rows and `Enter` opens the
+highlighted one.
+
+On Linux the task panels are read from the caches of `TodoService.qml` and
+`WorkTaskService.qml`, which stay the only ones to ask Notion and the work
+provider; opening a panel makes them refresh. `bar-panels <panel>` prints a
+panel's description, and `qs -c tom-bar ipc call panel toggle <panel>` opens one
+(`herdr` is the agents').
 
 ## Launcher
 
@@ -140,10 +169,10 @@ work is needed.
 
 ## Timers
 
-Click the timer glyph in the bar to open the anchored popup. Enter a duration
+Click the timer glyph in the bar to open the timers panel. Enter a duration
 followed by an optional name, or use the `5m`, `10m`, `25m`, and `1h` presets.
-The popup captures keyboard focus so typing stays in the timer field. Press
-`Enter` to create the timer or `Escape` to close the popup and release focus.
+The panel captures keyboard focus so typing stays in the timer field. Press
+`Enter` to create the timer or `Escape` to close the panel and release focus.
 Accepted duration units are days, hours, minutes, and seconds and may be
 combined:
 
@@ -179,8 +208,8 @@ scoped cache visible and marks it stale.
 
 ### Focused manager
 
-`Super + T` opens the manager on the focused monitor. The task-count bar widget
-opens the same surface.
+`Super + T` opens the manager on the focused monitor. The task count in the bar
+opens the smaller [panel](#panels).
 
 - **My tasks** groups open tasks into Overdue, Today, Upcoming, and Inbox.
 - **Unassigned** shows incomplete tasks with no assignee and offers **Assign to
@@ -250,8 +279,8 @@ Work tasks are independent of personal Notion tasks. One configured provider is
 active at a time; Polaris uses the MantisBT adapter. There is no creation,
 assignment editing, commenting, or inline detail view.
 
-`Super + W` or the primary bar's briefcase opens the manager on the focused
-monitor. The shortcut remains available when the count is zero and the bar
+`Super + W` opens the manager on the focused monitor; the primary bar's
+briefcase opens the smaller [panel](#panels). The shortcut remains available when the count is zero and the bar
 indicator is hidden.
 
 - Rows show title and status only. The title opens the provider's canonical URL.
@@ -495,22 +524,17 @@ provider logo, tinted by the lowest limit, beside the same windows as the
 Linux bar, one 9 pt line each), Notion tasks, work tasks, clock, and battery.
 Every item runs
 `sketchybar-widgets <widget>` (`widgets.py`) on its schedule. A click opens the
-item's panel under it; a second click, a click elsewhere, or `Escape` closes it:
+item's panel under it, one of the [panels](#panels) of the Linux bar, with these
+differences:
 
-| Panel | Shows | Actions |
-| --- | --- | --- |
-| upgrade | the item appears only when the last auto-upgrade run failed (`upgrade`), or none has finished for 24 hours or no status record exists two hours after boot (`no upgrade`): age and revision, first error line, last success; without a record, a pointer to the log instead | opens `~/Library/Logs/auto-upgrade.log` in `less` in Ghostty |
-| backup | the item appears only when the last backup run failed or left files out (`backup`) or none has finished for a week, or yet (`no backup`): age, first error line, last success | opens `/var/log/mac-backup.log` in `less` in Ghostty |
-| herdr | agents of the Herdr TUI, the Herdr app, and Tern in one list: waiting for you, working, finished but not seen yet, idle. Terminals without an agent are listed only while a search matches them | click or `Enter` opens it where it runs: a TUI pane with `herdr-view` in Ghostty, the others in their app, which comes forward |
-| timers | each timer with its remaining time | the field (`20m pasta`) or a preset adds one; buttons pause, resume, and cancel |
-| AI usage | every limit of every account with what is left and when it resets | refresh runs `omp usage invalidate` |
-| Notion tasks | overdue tasks, today's, and those completed today from this Mac | the field adds a task (same capture tokens as Linux); the checkbox completes or reopens; the title opens Notion |
-| work tasks | actionable tasks with their status | the title opens the issue; refresh |
-| clock | the full date | |
-
-The search in the agents panel ignores case and diacritics. `Down` and `Up`, or
-`Ctrl + N` and `Ctrl + P`, move through the rows and `Enter` opens the
-highlighted one.
+- The upgrade item appears only when the last auto-upgrade run failed
+  (`upgrade`), or none has finished for 24 hours or no status record exists two
+  hours after boot (`no upgrade`); without a record its panel points at the log.
+  The log is `~/Library/Logs/auto-upgrade.log`, opened in `less` in Ghostty.
+- The backup item appears only when the last backup run failed or left files out
+  (`backup`) or none has finished for a week, or yet (`no backup`). Its log is
+  `/var/log/mac-backup.log`.
+- The clock opens a panel with the full date.
 
 SketchyBar's own popups only hold rows of text, so the panels are a separate
 process: the launchd agent `org.nix-community.home.bar-panel` (`bar-panel.m`)
@@ -518,8 +542,8 @@ keeps one hidden window with `panel.html` in it and shows it under the clicked
 item without taking focus from the front app. Each `sketchybar-widgets` run
 leaves the content of its panel in `~/.cache/sketchybar-bar/panels/<widget>.json`,
 so a panel opens at once with the last known content and then refreshes. The
-comment above the script in `panel.html` lists the fields. `bar-panel toggle
-<widget>` opens one from a key or a shell.
+docstring of `panels.py` lists the fields. `bar-panel toggle <widget>` opens one
+from a key or a shell.
 
 Timer expiry, newly assigned work issues, and the first failure of an
 auto-upgrade streak use macOS notifications through `osascript`. The upgrade
@@ -591,7 +615,7 @@ qs -c tom-bar ipc call launcher ai
 qs -c tom-bar ipc call launcher clipboard
 qs -c tom-bar ipc call launcher herdr
 qs -c tom-bar ipc call launcher cameras
-qs -c tom-bar ipc call timers popup
+qs -c tom-bar ipc call panel toggle timers
 qs -c tom-bar ipc call volume popup
 qs -c tom-bar ipc call headset settings
 qs -c tom-bar ipc call todos toggle
@@ -626,13 +650,14 @@ does not prove QML interaction, monitor placement, focus, or compositor input.
 
 | File | Responsibility |
 | --- | --- |
-| `modules/home/bar-backends/default.nix` | Shared `tomkoreny.bar-backends` options, SOPS secrets, and the `quickshell-timer`, `notion-todos`, `work-tasks`, and `tern-agents` helper packages. |
+| `modules/home/bar-backends/panels.py` | Contents and commands of the bar panels on both platforms (`bar-panels`). |
+| `modules/home/bar-backends/default.nix` | Shared `tomkoreny.bar-backends` options, SOPS secrets, and the `quickshell-timer`, `notion-todos`, `work-tasks`, `tern-agents`, and `bar-panels` helper packages. |
 | `modules/home/quickshell-bar/default.nix` | Home Manager options, substitutions, installed QML, and `quickshell-bar.service`. |
 | `modules/home/quickshell-bar/shell.qml` | Bar windows, status widgets, component wiring, and `tom-bar` IPC. |
 | `modules/home/quickshell-bar/Launcher.qml` | Launcher presentation, mode selection, ranking, keyboard behavior, calculator/converter UI. |
 | `modules/home/quickshell-bar/LauncherData.qml` | Clipboard, Herdr, camera, and AI provider processes. |
 | `modules/home/quickshell-bar/TimerService.qml` | Timer queue, ticking, expiry notification, and sound. |
-| `modules/home/quickshell-bar/TimerPopup.qml` | Anchored timer creation and management UI. |
+| `modules/home/quickshell-bar/BarPanel.qml` | The panels under the bar items, drawn from what `panels.py` describes. |
 | `modules/home/quickshell-bar/VolumePopup.qml` | Sound popover: volume, mute, device choice, recording apps, and per-app volume. |
 | `modules/home/quickshell-bar/HeadsetService.qml` | Runs `arctis.py`; exposes headset state, batteries, and last-set settings. |
 | `modules/home/quickshell-bar/HeadsetAudioSwitch.qml` | Moves the default sink with the headset's power switch. |
@@ -654,6 +679,6 @@ does not prove QML interaction, monitor placement, focus, or compositor input.
 | `modules/home/quickshell-osd/shell.qml` | Volume, brightness, media, and session overlays plus `tom-osd` IPC. |
 | `modules/home/sketchybar/default.nix` | macOS `tomkoreny.sketchybar` module: plugin substitutions, rasterised provider logos, the panel program, launchd agents, menu bar auto-hide. |
 | `modules/home/sketchybar/sketchybarrc` | SketchyBar layout: islands, item order, separators, fonts. |
-| `modules/home/sketchybar/widgets.py` | All macOS widgets: data fetch, labels, panel contents, panel actions, notifications. |
+| `modules/home/sketchybar/widgets.py` | All macOS widgets: data fetch, labels, publishing the panels, notifications. |
 | `modules/home/sketchybar/bar-panel.m` | The panels' window: placement under the bar item, dismissal, running panel actions. |
-| `modules/home/sketchybar/panel.html` | The panels' look and keyboard behaviour, drawn from what `widgets.py` publishes. |
+| `modules/home/sketchybar/panel.html` | The panels' look and keyboard behaviour on macOS, drawn from what `widgets.py` publishes. |
