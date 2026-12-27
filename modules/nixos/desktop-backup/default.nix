@@ -32,6 +32,13 @@ let
   dumpFailures = "/run/restic-backups-desktop/dump-failures";
   checkoutMounts = "/run/restic-backups-desktop/checkout-mounts";
 
+  minio = "http://10.10.50.33:9000";
+  bucket = "desktop-v2";
+  marker = import ../../../lib/backup-marker.nix {
+    inherit pkgs lib bucket;
+    endpoint = minio;
+  };
+
   dumpDatabases = pkgs.writeShellApplication {
     name = "desktop-backup-dump-databases";
     runtimeInputs = [
@@ -96,7 +103,7 @@ in
     services.restic.backups.desktop = {
       # Plain HTTP on the private storage VLAN; restic encrypts everything
       # before it leaves this machine.
-      repository = "s3:http://10.10.50.33:9000/desktop-v2";
+      repository = "s3:${minio}/${bucket}";
       passwordFile = config.sops.secrets."desktop-backup/password".path;
       environmentFile = config.sops.secrets."desktop-backup/s3-env".path;
 
@@ -226,6 +233,9 @@ in
               exit 1
             fi
           '')
+          # Last, so only a complete run gets here. Failing to report one does
+          # not make it a failed backup; the homelab's alert then fires.
+          "-${marker} desktop"
         ];
       };
 

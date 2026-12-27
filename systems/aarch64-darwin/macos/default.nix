@@ -71,10 +71,20 @@ in
   # bar warns when it fails or a week passes without one.
   tomkoreny.darwin.backup = {
     enable = true;
+    # All of iCloud Drive: the last one is every other folder in it.
+    icloudPaths = map (folder: "${homeDir}/${folder}") [
+      "Desktop"
+      "Documents"
+      "Library/Mobile Documents"
+    ];
     # macOS denies restic these system-generated files even with Full Disk
     # Access. Keep neighbouring user data, including Maps reports and
     # Calendar attachments, subject to the normal completeness check.
-    exclude = map (path: "${homeDir}/Library/${path}") [
+    exclude = [
+      # 32 GiB that can be downloaded again.
+      "${homeDir}/Desktop/The Batman (2022) WEBDL-2160p.mkv"
+    ]
+    ++ map (path: "${homeDir}/Library/${path}") [
       "Biome/streams/restricted/AppleIntelligence.Reporting.SafetyGuardrails/local"
       "Biome/streams/restricted/AppleIntelligence.Reporting.SafetyOverrides/local"
       "Biome/streams/restricted/Safari.PageLoad/local"

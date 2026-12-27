@@ -30,6 +30,9 @@ STAND_INS = """
 on_mains() { true; }
 at_home() { true; }
 take_snapshot() {
+  if [ "$SNAPSHOT_JOB" = icloud ]; then
+    local SOURCE=$ICLOUD_SOURCE SNAPSHOT_TIME=$ICLOUD_TIME
+  fi
   if [ -n "$SNAPSHOT_TIME" ]; then
     "$RESTIC" backup --host "$HOST" --tag "$UNCONFIRMED" --time "$SNAPSHOT_TIME" "$SOURCE" >> "$LOG" 2>&1
     echo $?
@@ -68,16 +71,27 @@ class Controller(unittest.TestCase):
         )
         self.restic.chmod(0o755)
         subprocess.run([self.restic, "init"], check=True, capture_output=True)
+        self.icloud = self.root / "Documents"
+        self.icloud.mkdir()
+        self.online_only = self.icloud / "online-only.txt"
+        self.online_only.write_text("iCloud has to deliver this\n")
+        self.icloud_status = self.root / "db" / "status-icloud.json"
+        self.marked = self.root / "marked"
+        self.mark = self.root / "mark"
+        self.mark.write_text(f'#!/bin/sh\necho "$1" >> "{self.marked}"\n')
+        self.mark.chmod(0o755)
 
     def remove_scratch(self):
         self.private.chmod(0o600)
+        self.online_only.chmod(0o600)
         shutil.rmtree(self.root)
 
-    def slot(self, when: str = "", *, readable: bool = True, job_status: int = 0) -> int:
+    def slot(self, when: str = "", *, readable: bool = True, job_status: int = 0, icloud: str = "") -> int:
         """One of the controller's slots; returns its exit status.
 
         With `when`, the snapshot job runs restic and the snapshot carries that
-        time. Without, the job only reports `job_status`.
+        time. Without, the job only reports `job_status`. With `icloud`, the
+        iCloud folders are backed up too, at that time.
         """
         self.private.chmod(0o600 if readable else 0o000)
         env = {
@@ -85,6 +99,12 @@ class Controller(unittest.TestCase):
             "RESTIC": str(self.restic),
             "JQ": "jq",
             "HOST": HOST,
+            "NAME": HOST,
+            "MARK": str(self.mark),
+            "ICLOUD_SNAPSHOT_JOB": "icloud" if icloud else "",
+            "ICLOUD_STATUS": str(self.icloud_status),
+            "ICLOUD_SOURCE": str(self.icloud),
+            "ICLOUD_TIME": icloud,
             "STATUS": str(self.status),
             "LOG": str(self.log),
             "SNAPSHOT_JOB": "unused",
@@ -120,6 +140,10 @@ class Controller(unittest.TestCase):
 
     def recorded(self) -> dict:
         return json.loads(self.status.read_text())
+
+    def reported_complete(self) -> list[str]:
+        """The backups the homelab was told are complete, in order."""
+        return self.marked.read_text().split() if self.marked.exists() else []
 
     def snapshots(self) -> dict[str, list[str]]:
         """The repository's snapshots: time to the minute -> tags."""
@@ -218,6 +242,28 @@ class Controller(unittest.TestCase):
         self.assertEqual(self.slot("2026-03-02 13:00:00"), 0)
         self.assertEqual(self.recorded()["result"], "success")
         self.assertEqual(self.snapshots(), {"2026-03-02T13:00": []})
+
+    def test_only_complete_runs_are_reported_to_the_homelab(self):
+        self.slot(job_status=1)
+        self.slot("2026-03-02 10:00:00", readable=False)
+        self.assertEqual(self.reported_complete(), [])
+        self.a_day_passes()
+        self.slot("2026-03-03 10:00:00")
+        self.assertEqual(self.reported_complete(), [HOST])
+
+    def test_undelivered_icloud_file_leaves_the_other_backup_complete(self):
+        self.online_only.chmod(0o000)
+        self.assertNotEqual(self.slot("2026-03-02 10:00:00", icloud="2026-03-02 11:00:00"), 0)
+        self.assertEqual(self.snapshots(), {"2026-03-02T10:00": [], "2026-03-02T11:00": [TAG]})
+        self.assertEqual(self.recorded()["result"], "success")
+        self.assertEqual(json.loads(self.icloud_status.read_text())["result"], "incomplete")
+        self.assertEqual(self.reported_complete(), [HOST])
+
+    def test_icloud_folders_are_backed_up_when_the_other_backup_is_not_due(self):
+        self.slot("2026-03-02 10:00:00")
+        self.assertEqual(self.slot("2026-03-02 13:00:00", icloud="2026-03-02 14:00:00"), 0)
+        self.assertEqual(self.snapshots(), {"2026-03-02T10:00": [], "2026-03-02T14:00": []})
+        self.assertEqual(self.reported_complete(), [HOST, f"{HOST}-icloud"])
 
 
 if __name__ == "__main__":

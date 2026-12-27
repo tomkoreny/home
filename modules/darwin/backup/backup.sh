@@ -5,6 +5,8 @@
 #   RESTIC            restic with the repository, password and cache given
 #   JQ                jq
 #   HOST              the host name the snapshots carry
+#   NAME              what the homelab's alerts call this backup
+#   MARK              program that tells the homelab NAME is complete
 #   STATUS            where each finished run's outcome is recorded
 #   LOG               the log both launchd jobs write
 #   SNAPSHOT_JOB      launchd label of the job that takes the snapshot
@@ -13,6 +15,8 @@
 #   MINIO_HOST        MinIO's IPv6 address
 #   MINIO_PORT
 #   HOME_PREFIX       what the Mac's own IPv6 addresses start with at home
+#   ICLOUD_SNAPSHOT_JOB, ICLOUD_STATUS
+#                     the same two for the iCloud folders; empty without any
 
 say() { echo "$(date '+%F %T') $*"; }
 
@@ -144,16 +148,18 @@ finish() {
   fi
   say "backup finished"
   record success ""
+  "$MARK" "$NAME" || say "the homelab could not be told that $NAME is complete"
 }
 
-main() {
+# One slot of the backup that NAME, STATUS and SNAPSHOT_JOB describe.
+back_up() {
   local before offset code
   # Not due, on battery, or not at home: nothing to do and nothing to record.
   due || return 0
   on_mains || return 0
   at_home || return 0
 
-  say "backup started"
+  say "$NAME backup started"
   # A run cut short by a reboot leaves its lock in the repository; this
   # removes only locks whose process is gone.
   "$RESTIC" unlock > /dev/null 2>&1
@@ -164,4 +170,16 @@ main() {
     return 1
   fi
   finish "$code" "$before" "$offset"
+}
+
+# The iCloud folders are a backup of their own, taken after the other one: a
+# file iCloud does not deliver, or a first run that downloads for hours, must
+# not make the rest of the Mac's backup incomplete or late.
+main() {
+  local result=0
+  back_up || result=1
+  if [ -n "$ICLOUD_SNAPSHOT_JOB" ]; then
+    NAME="$NAME-icloud" STATUS=$ICLOUD_STATUS SNAPSHOT_JOB=$ICLOUD_SNAPSHOT_JOB back_up || result=1
+  fi
+  return "$result"
 }

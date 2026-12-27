@@ -4,8 +4,16 @@
 # the off-site copy.
 #
 # What goes in: /Users, minus what can be downloaded or rebuilt again (the
-# exclude list below) and minus iCloud Drive, whose files macOS may keep
-# online-only: reading one downloads it, and a backup would download them all.
+# exclude list below). iCloud Drive is left out there and backed up separately,
+# as far as `icloudPaths` names its folders.
+#
+# iCloud folders. macOS keeps most of their files online-only, and reading one
+# downloads it. They are a snapshot of their own, so that a file iCloud does
+# not deliver leaves only that snapshot incomplete. Its first run downloads
+# everything; later ones read only what changed. That needs `--ignore-ctime`:
+# macOS changes a file's ctime, and nothing else, when it downloads the file
+# and again when it frees the space (measured 2026-12-27), and restic would
+# take each for an edit and download the file again.
 #
 # Recover the age keyring separately: it unlocks the repository password.
 # What stays out: everything outside /Users. Checked there so far is only
@@ -78,7 +86,9 @@ let
   homePrefix = "2a0d:3344:78f0:9f";
   # Plain HTTP inside the home network; restic encrypts everything before it
   # leaves this machine.
-  repository = "s3:http://[${minioHost}]:${minioPort}/macos-v2";
+  minio = "http://[${minioHost}]:${minioPort}";
+  bucket = "macos-v2";
+  repository = "s3:${minio}/${bucket}";
   password = config.sops.secrets."mac-backup/password".path;
   s3Credentials = config.sops.secrets."mac-backup/s3-credentials".path;
   cacheDir = "/Library/Caches/mac-backup";
@@ -99,6 +109,21 @@ let
   snapshotLabel = "${config.launchd.labelPrefix}.mac-backup-snapshot";
   unconfirmedTag = "unconfirmed";
 
+  icloudLabel = "${snapshotLabel}-icloud";
+  icloudStatusFile = "/var/db/mac-backup/status-icloud.json";
+
+  marker = import ../../../lib/backup-marker.nix {
+    inherit pkgs lib bucket;
+    endpoint = minio;
+  };
+
+  # Dependencies and build output, wherever a project is.
+  rebuildable = [
+    "node_modules"
+    ".pnpm-store"
+    ".next"
+  ];
+
   # Only what can be downloaded or rebuilt again. Each entry names the
   # regenerable directory itself, never a parent that also holds something a
   # person made.
@@ -106,8 +131,8 @@ let
     lib.concatLines (
       [
         "/Users/*/.config/sops/age"
-        # iCloud Drive and other cloud folders; Desktop and Documents are in
-        # iCloud Drive on this Mac.
+        # iCloud Drive, which `icloudPaths` covers, and other cloud folders.
+        # Desktop and Documents are in iCloud Drive on this Mac.
         "/Users/*/Library/Mobile Documents"
         "/Users/*/Library/CloudStorage"
         "/Users/*/Desktop"
@@ -152,18 +177,47 @@ let
         "/Users/*/Downloads/*.dmg"
         "/Users/*/Downloads/*.pkg"
         "/Users/*/Downloads/*.iso"
-        "node_modules"
-        ".pnpm-store"
-        ".next"
         # Browser and Electron caches inside otherwise wanted profiles.
         "/Users/*/Library/Application Support/**/Cache"
         "/Users/*/Library/Application Support/**/Code Cache"
         "/Users/*/Library/Application Support/**/GPUCache"
         "/Users/*/Library/Application Support/**/Service Worker/CacheStorage"
       ]
+      ++ rebuildable
       ++ cfg.exclude
     )
   );
+
+  icloudExcludeFile = pkgs.writeText "mac-backup-icloud-exclude" (
+    lib.concatLines (rebuildable ++ cfg.exclude)
+  );
+
+  # A snapshot job. The controller below starts it, never launchd on its own.
+  snapshotJob = arguments: {
+    ProgramArguments = [
+      resticPath
+      "backup"
+      "--repo"
+      repository
+      "--password-file"
+      password
+      "--cache-dir"
+      cacheDir
+      "--host"
+      config.networking.hostName
+      "--one-file-system"
+      "--tag"
+      unconfirmedTag
+      "--exclude-caches"
+    ]
+    ++ arguments;
+    EnvironmentVariables.AWS_SHARED_CREDENTIALS_FILE = s3Credentials;
+    RunAtLoad = false;
+    ProcessType = "Background";
+    LowPriorityIO = true;
+    StandardOutPath = log;
+    StandardErrorPath = log;
+  };
 
   # restic for everything but the snapshot: none of it reads the Mac's files,
   # so the nixpkgs build does.
@@ -178,6 +232,9 @@ let
     RESTIC=${lib.getExe restic}
     JQ=${lib.getExe pkgs.jq}
     HOST=${config.networking.hostName}
+    NAME=${config.networking.hostName}
+    MARK=${marker}
+    export AWS_SHARED_CREDENTIALS_FILE=${s3Credentials}
     STATUS=${statusFile}
     LOG=${log}
     SNAPSHOT_JOB=${snapshotLabel}
@@ -186,6 +243,8 @@ let
     MINIO_HOST=${minioHost}
     MINIO_PORT=${minioPort}
     HOME_PREFIX=${homePrefix}
+    ICLOUD_SNAPSHOT_JOB=${lib.optionalString (cfg.icloudPaths != [ ]) icloudLabel}
+    ICLOUD_STATUS=${icloudStatusFile}
     . ${./backup.sh}
     main
   '';
@@ -203,6 +262,33 @@ in
         exclude syntax.
       '';
     };
+
+    icloudPaths = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "/Users/tom/Documents" ];
+      description = ''
+        Folders in iCloud Drive to back up as a snapshot of their own. The
+        first run downloads every file in them that is only online.
+      '';
+    };
+  };
+
+  # The launchd key is newer than nix-darwin's list of them.
+  options.launchd.daemons = lib.mkOption {
+    type = lib.types.attrsOf (
+      lib.types.submodule {
+        options.serviceConfig = lib.mkOption {
+          type = lib.types.submodule {
+            options.MaterializeDatalessFiles = lib.mkOption {
+              type = lib.types.nullOr lib.types.bool;
+              default = null;
+              description = "Whether reading an online-only file downloads it (launchd.plist(5)).";
+            };
+          };
+        };
+      }
+    );
   };
 
   config = lib.mkIf cfg.enable {
@@ -228,33 +314,24 @@ in
       fi
     '';
 
-    # Started by the controller below, never on its own.
-    launchd.daemons.mac-backup-snapshot.serviceConfig = {
-      ProgramArguments = [
-        resticPath
-        "backup"
-        "--repo"
-        repository
-        "--password-file"
-        password
-        "--cache-dir"
-        cacheDir
-        "--host"
-        config.networking.hostName
-        "--one-file-system"
-        "--tag"
-        unconfirmedTag
-        "--exclude-caches"
-        "--exclude-file"
-        "${excludeFile}"
-        "/Users"
-      ];
-      EnvironmentVariables.AWS_SHARED_CREDENTIALS_FILE = s3Credentials;
-      RunAtLoad = false;
-      ProcessType = "Background";
-      LowPriorityIO = true;
-      StandardOutPath = log;
-      StandardErrorPath = log;
+    launchd.daemons.mac-backup-snapshot.serviceConfig = snapshotJob [
+      "--exclude-file"
+      "${excludeFile}"
+      "/Users"
+    ];
+    launchd.daemons.mac-backup-snapshot-icloud = lib.mkIf (cfg.icloudPaths != [ ]) {
+      serviceConfig =
+        snapshotJob (
+          [
+            "--ignore-ctime"
+            "--exclude-file"
+            "${icloudExcludeFile}"
+          ]
+          ++ cfg.icloudPaths
+        )
+        // {
+          MaterializeDatalessFiles = true;
+        };
     };
 
     launchd.daemons.mac-backup = {
