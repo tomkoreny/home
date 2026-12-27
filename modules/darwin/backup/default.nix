@@ -162,6 +162,7 @@ let
         "/Users/*/.local/share/pnpm"
         "/Users/*/.local/share/uv"
         "/Users/*/.ollama/models"
+        "/Users/*/.local/share/strata/Strata-data/models"
         # OrbStack's virtual disk and its mount of the machines inside it.
         "/Users/*/Library/Group Containers/HUAQ24HBR6.dev.orbstack"
         "/Users/*/OrbStack"
