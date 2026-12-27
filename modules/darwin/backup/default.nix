@@ -13,7 +13,9 @@
 # everything; later ones read only what changed. That needs `--ignore-ctime`:
 # macOS changes a file's ctime, and nothing else, when it downloads the file
 # and again when it frees the space (measured 2026-12-27), and restic would
-# take each for an edit and download the file again.
+# take each for an edit and download the file again. A first run is slow,
+# because restic waits for each file: `brctl download <file>`, run as the
+# user, has iCloud fetch files ahead of it, 100 small ones in 7 seconds.
 #
 # Recover the age keyring separately: it unlocks the repository password.
 # What stays out: everything outside /Users. Checked there so far is only

@@ -46,11 +46,13 @@ record() {
 
 # A snapshot a day is enough, and an incomplete one counts: without Full Disk
 # Access every run is incomplete, and one every three hours would only pile
-# them up. A run that failed is tried again at the next slot.
+# them up. A run that failed is tried again at the next slot, and so is an
+# incomplete one with RETRY_INCOMPLETE set.
 due() {
-  local now last
+  local now last last_incomplete=0
   now=$(date +%s)
-  for last in "$(status_field lastSuccessAt)" "$(status_field lastIncompleteAt)"; do
+  [ -n "${RETRY_INCOMPLETE:-}" ] || last_incomplete=$(status_field lastIncompleteAt)
+  for last in "$(status_field lastSuccessAt)" "$last_incomplete"; do
     [ $((now - last)) -ge $((20 * 3600)) ] || return 1
   done
 }
@@ -174,12 +176,14 @@ back_up() {
 
 # The iCloud folders are a backup of their own, taken after the other one: a
 # file iCloud does not deliver, or a first run that downloads for hours, must
-# not make the rest of the Mac's backup incomplete or late.
+# not make the rest of the Mac's backup incomplete or late. iCloud also cancels
+# a download now and then (seen 2026-12-27), which is no reason to wait a day,
+# hence RETRY_INCOMPLETE.
 main() {
   local result=0
   back_up || result=1
   if [ -n "$ICLOUD_SNAPSHOT_JOB" ]; then
-    NAME="$NAME-icloud" STATUS=$ICLOUD_STATUS SNAPSHOT_JOB=$ICLOUD_SNAPSHOT_JOB back_up || result=1
+    NAME="$NAME-icloud" STATUS=$ICLOUD_STATUS SNAPSHOT_JOB=$ICLOUD_SNAPSHOT_JOB RETRY_INCOMPLETE=1 back_up || result=1
   fi
   return "$result"
 }

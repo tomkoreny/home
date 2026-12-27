@@ -259,6 +259,15 @@ class Controller(unittest.TestCase):
         self.assertEqual(json.loads(self.icloud_status.read_text())["result"], "incomplete")
         self.assertEqual(self.reported_complete(), [HOST])
 
+        # The next slot asks for the file again, and leaves the other backup be.
+        self.online_only.chmod(0o600)
+        self.assertEqual(self.slot("2026-03-02 13:00:00", icloud="2026-03-02 14:00:00"), 0)
+        self.assertEqual(
+            self.snapshots(),
+            {"2026-03-02T10:00": [], "2026-03-02T11:00": [TAG], "2026-03-02T14:00": []},
+        )
+        self.assertEqual(self.reported_complete(), [HOST, f"{HOST}-icloud"])
+
     def test_icloud_folders_are_backed_up_when_the_other_backup_is_not_due(self):
         self.slot("2026-03-02 10:00:00")
         self.assertEqual(self.slot("2026-03-02 13:00:00", icloud="2026-03-02 14:00:00"), 0)
