@@ -187,7 +187,8 @@ in
           "${mod}-c" = [ "close" ] ++ notifyBar;
           "${mod}-e" = "exec-and-forget open ~";
           # Chromium hands --new-window to the running instance.
-          "${mod}-b" = "exec-and-forget ${config.home.homeDirectory}/.local/share/helium/helium-launch --new-window";
+          "${mod}-b" =
+            "exec-and-forget ${config.home.homeDirectory}/.local/share/helium/helium-launch --new-window";
           "${mod}-v" = [ "layout floating tiling" ] ++ notifyBar;
           "${mod}-j" = "layout tiles horizontal vertical";
           "${mod}-f" = "fullscreen";
