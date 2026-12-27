@@ -527,8 +527,8 @@ Escape are all supported.
 [SketchyBar](https://felixkratz.github.io/SketchyBar/). Quickshell needs
 Wayland layer-shell and Hyprland IPC, so only the data side is shared: the same
 `notion-todos`, `work-tasks`, `quickshell-timer`, and `bar-panels` helpers from
-`modules/home/bar-backends/` plus `herdr api snapshot`, `hc ls` for the Herdr
-app's agents, and `omp usage --json`.
+`modules/home/bar-backends/` plus `herdr api snapshot`, herdr-core's socket for
+the Herdr app's agents, and `omp usage --json`.
 `tomkoreny.sketchybar.enable = true` in `homes/aarch64-darwin/tom@macos`
 turns it on; it enables `tomkoreny.bar-backends` itself and reads
 `tomkoreny.bar-backends.workTasks` for the work provider.

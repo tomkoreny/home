@@ -67,14 +67,15 @@ class ActionFailed(Exception):
     """An action from a panel failed; the panel shows the message."""
 
 
-def run_json(command: list[str], timeout: int = 45) -> dict | None:
+def run_json(command: list[str], timeout: int = 45, quiet: bool = False) -> dict | None:
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         print(f"{command[0]}: {error}", file=sys.stderr)
         return None
     if result.returncode != 0:
-        print(result.stderr.strip(), file=sys.stderr)
+        if not quiet:
+            print(result.stderr.strip(), file=sys.stderr)
         return None
     try:
         return json.loads(result.stdout)
@@ -126,20 +127,41 @@ def format_remaining(milliseconds: int) -> str:
 def app_terminals() -> list[dict] | None:
     """The Herdr app's live terminals, or None while its herdr-core is not running.
 
-    `hc` starts herdr-core when none runs, and a starting core brings back
-    every kept terminal, whose OMP sessions herdr-omp-resume then reopens.
-    The bar only looks: it asks a core that already answers on its socket.
+    Asked on herdr-core's own socket. `hc` starts herdr-core when none runs, and
+    a starting core brings back every kept terminal, whose OMP sessions
+    herdr-omp-resume then reopens, while the bar only looks. `hc ls` also leaves
+    out the labels, which say what the user has seen.
     """
-    if not CONFIG["hc"]:
+    if not CONFIG["coreSocket"]:
         return None
     try:
-        with socket.socket(socket.AF_UNIX) as probe:
-            probe.settimeout(2)
-            probe.connect(os.path.expandvars(CONFIG["coreSocket"]))
-    except OSError:
+        with socket.socket(socket.AF_UNIX) as core:
+            core.settimeout(5)
+            core.connect(os.path.expandvars(CONFIG["coreSocket"]))
+            with core.makefile("rw", encoding="utf-8") as stream:
+                for number, method in enumerate(("hello", "terminal.list")):
+                    stream.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": {}}) + "\n")
+                stream.flush()
+                _, listing = (json.loads(stream.readline()) for _ in range(2))
+    except (OSError, ValueError):
         return None
-    payload = run_json([CONFIG["hc"], "ls", "--json"], timeout=10)
-    return None if payload is None else payload.get("terminals") or []
+    if "result" not in listing:
+        print(f"herdr-core: {listing.get('error')}", file=sys.stderr)
+        return None
+    return listing["result"]["terminals"]
+
+
+def terminal_state(terminal: dict) -> str:
+    """The state of a terminal in the Herdr app, one of AGENT_SECTIONS.
+
+    A terminal is an agent once its program reports a status. Whether a finished
+    one was looked at is in the label the app keeps, the last turn it showed.
+    """
+    state = AGENT_STATES.get((terminal.get("status") or {}).get("state"), "terminal")
+    if state in ("idle", "unread"):
+        seen = int(terminal["labels"].get("herdr.seen") or 0)
+        return "unread" if terminal["turn"] > seen else "idle"
+    return state
 
 
 def show_in_app(show_window: list[str], focus: list[str]) -> None:
@@ -172,7 +194,7 @@ AGENT_SECTIONS = (
     ("terminal", "Terminals", "subdued"),
 )
 # What each program calls those states. A Herdr terminal that reports an error
-# waits for the user as a blocked one does; "done" is Herdr's word for a
+# waits for the user as a blocked one does; "done" is the Herdr TUI's word for a
 # finished agent nobody has looked at.
 AGENT_STATES = {
     "blocked": "blocked",
@@ -197,8 +219,12 @@ def gist(message: str) -> str:
     return " ".join(re.sub(r"\*\*|`", "", text).split())[:240]
 
 
-def agent_row(state: str, title: str, path: str, place: str, command: list[str], message: str = "") -> dict:
-    # Tern's titles start with the icon the agent picked for its thread.
+def agent_row(
+    state: str, title: str, path: str, place: str, command: list[str], message: str = "", keywords: str = ""
+) -> dict:
+    # OMP's titles start with the icon the agent picked for its thread, in a
+    # terminal after a mark of its own.
+    title = re.sub(r"^(?:π >|⏸)\s*", "", title)
     icon = "π"
     if title and unicodedata.category(title[0]) == "Co":
         icon, title = title[0], title[1:].strip()
@@ -210,13 +236,14 @@ def agent_row(state: str, title: str, path: str, place: str, command: list[str],
         "meta": place,
         "command": command,
         "closes": True,
+        "keywords": keywords,
     }
     if state == "terminal":
         row["hidden"] = True
     # One that waits or has finished has said something worth reading here.
     said = gist(message) if state in ("blocked", "unread") else ""
     if said:
-        row |= {"detail": said, "detailLines": 2, "keywords": short_path(path)}
+        row |= {"detail": said, "detailLines": 2, "keywords": f"{keywords} {short_path(path)}"}
     return row
 
 
@@ -225,7 +252,8 @@ def agents() -> tuple[dict, dict | None, dict]:
 
     The counts are None while neither Herdr nor Tern is running.
     """
-    payload = run_json([CONFIG["herdr"], "api", "snapshot"], timeout=10)
+    # Its server not running is as good an answer as any, every two seconds.
+    payload = run_json([CONFIG["herdr"], "api", "snapshot"], timeout=10, quiet=True)
     snapshot = (payload or {}).get("result", {}).get("snapshot")
     terminals = app_terminals()
     tern = run_json([CONFIG["ternAgents"]], timeout=10) if CONFIG["ternAgents"] else None
@@ -239,13 +267,15 @@ def agents() -> tuple[dict, dict | None, dict]:
         title = pane.get("terminal_title_stripped") or pane.get("terminal_title") or pane.get("agent") or pane_id
         found.append((state, agent_row(state, title, pane.get("cwd") or "", "Herdr", ["herdr", "pane", pane_id])))
     for terminal in terminals or []:
-        address = terminal.get("address", "")
-        # A terminal is an agent once its program reports a status.
-        state = AGENT_STATES.get(terminal.get("status"), "terminal")
-        title = terminal.get("name") or terminal.get("where") or address
+        address = terminal["address"]
+        state = terminal_state(terminal)
+        where, name = terminal["labels"].get("where") or "", terminal.get("name") or ""
+        # A plain shell's title is only its prompt.
+        title = (terminal.get("title") if state != "terminal" else "") or name or where or address
         # A terminal on another machine is addressed as machine/t7.
         place = " on ".join(filter(None, ["Herdr app", address.rpartition("/")[0]]))
-        found.append((state, agent_row(state, title, terminal.get("cwd") or "", place, ["herdr", "terminal", address])))
+        command = ["herdr", "terminal", address]
+        found.append((state, agent_row(state, title, terminal.get("cwd") or "", place, command, keywords=f"{where} {name}")))
     for agent in tern or []:
         if agent["state"] not in AGENT_STATES:
             continue  # exited

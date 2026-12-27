@@ -166,15 +166,15 @@ let
       omp = lib.getExe config.programs.omp.package;
       herdr = lib.getExe inputs.herdr.packages.${pkgs.stdenv.hostPlatform.system}.default;
       herdrView = profileBin "herdr-view";
-      hc = lib.optionalString config.tomkoreny.herdr-app.enable (profileBin "hc");
       herdrApp = lib.optionalString config.tomkoreny.herdr-app.enable (profileBin "herdr-app");
       # macOS has no runtime directory, so herdr-core keeps its socket with its
       # state there.
-      coreSocket =
+      coreSocket = lib.optionalString config.tomkoreny.herdr-app.enable (
         if isDarwin then
           "${config.xdg.stateHome}/herdr-core/default/default.sock"
         else
-          "$XDG_RUNTIME_DIR/herdr-core/default.sock";
+          "$XDG_RUNTIME_DIR/herdr-core/default.sock"
+      );
       tern = lib.optionalString config.tomkoreny.tern.enable (profileBin "tern");
       ternAgents = lib.optionalString config.tomkoreny.tern.enable (lib.getExe ternAgentsHelper);
       calendar = calendarFile;
