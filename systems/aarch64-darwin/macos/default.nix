@@ -174,22 +174,21 @@ in
       dock = {
         # Apps Nix builds are linked into homeManagerApps; one of them listed
         # under /Applications opens a stale copy from before it moved to Nix.
+        #
+        # Chosen by the foreground time macOS recorded in December 2026.
+        # Ghostty is left out because Caps+Q opens it (modules/home/aerospace).
         persistent-apps = [
           "/Applications/Helium.app"
           "/Applications/Search.app"
-          "${homeManagerApps}/Betterbird.app"
-          "/Applications/Element.app"
-          "/System/Applications/Calendar.app"
-          "/System/Applications/Notes.app"
-          "${homeManagerApps}/Ghostty.app"
+          "${homeManagerApps}/Tern.app"
           "${homeManagerApps}/Herdr.app"
-          "/Applications/Claude.app"
-          "${homeManagerApps}/WebStorm.app"
-          "${homeManagerApps}/DataGrip.app"
-          "/Applications/Zed.app"
-          "/Applications/Original Prusa Drivers/PrusaSlicer.app"
-          "/Applications/Bitwarden.app"
-          "/Applications/OrbStack.app"
+          "${homeManagerApps}/Tesseract.app"
+          "/Applications/Element.app"
+          "/System/Applications/Messages.app"
+          "/Applications/Microsoft Teams.app"
+          "/Applications/Signal.app"
+          "${homeManagerApps}/Penguin Mail.app"
+          "/System/Applications/Notes.app"
         ];
         autohide = true;
         magnification = false;
