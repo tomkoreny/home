@@ -158,7 +158,7 @@
     let rows = new Map(); // row id -> its element, in display order
     let headings = new Map(); // section title -> its element
     let drawnField = "";
-    let runs = new Map(); // run number -> {rowId, fromField}
+    let runs = new Map(); // run number -> {rowId, fromField, command}
     let nextRun = 1;
 
     function element(tag, className, text) {
@@ -185,8 +185,12 @@
     }
 
     function run(command, { rowId = null, closes = false, fromField = false } = {}) {
+      // A second Enter or click while the first is still under way: Notion
+      // takes seconds, and would get the task twice.
+      const same = JSON.stringify(command);
+      if ([...runs.values()].some(run => JSON.stringify(run.command) === same)) return;
       const id = nextRun++;
-      runs.set(id, { rowId, fromField });
+      runs.set(id, { rowId, fromField, command });
       setText("error", "");
       markRunning();
       $("input").focus(); // a button took it; no-op while the form is hidden
@@ -416,7 +420,8 @@
         runs.delete(id);
         markRunning();
         setText("error", error);
-        if (!error && finished.fromField) $("input").value = "";
+        // Unless something else has been typed since.
+        if (!error && finished.fromField && $("input").value.trim() === finished.command.at(-1)) $("input").value = "";
       },
     };
   })();

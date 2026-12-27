@@ -155,6 +155,11 @@ Scope {
     }
 
     function run(command: var, rowId: string, closes: bool, fromField: bool): void {
+        // A second Enter or click while the first is still under way: Notion
+        // takes seconds, and would get the task twice.
+        const same = JSON.stringify(command);
+        if (runQueue.some(run => JSON.stringify(run.command) === same) || (rowId !== "" && !closes && busyRows.includes(rowId)))
+            return;
         error = "";
         if (command[1] === "log") {
             close();
@@ -183,7 +188,8 @@ Scope {
         const name = finished.command[0];
         runQueue = runQueue.slice(1);
         if (exitCode === 0) {
-            if (finished.fromField && isOpen(name))
+            // Unless something else has been typed since.
+            if (finished.fromField && isOpen(name) && input.text.trim() === finished.command[finished.command.length - 1])
                 input.text = "";
             settling = settling.concat([{ widget: name, rowId: finished.rowId }]);
             updateRequested(name);
