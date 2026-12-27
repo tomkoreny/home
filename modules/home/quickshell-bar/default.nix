@@ -165,19 +165,6 @@ let
       fi
     '';
   };
-  # `hc` starts herdr-core when none is running, and a starting core brings
-  # back every kept terminal, whose OMP sessions herdr-omp-resume then
-  # reopens. The bar only looks: it asks a core that already answers.
-  herdrAppAgents = pkgs.writeShellApplication {
-    name = "herdr-app-agents";
-    runtimeInputs = [ pkgs.socat ];
-    text = ''
-      socket="''${XDG_RUNTIME_DIR:?}/herdr-core/default.sock"
-      socat -u OPEN:/dev/null "UNIX-CONNECT:$socket" 2>/dev/null || exit 0
-      exec ${config.home.profileDirectory}/bin/hc ls --json
-    '';
-  };
-
   launcherAiConfig = pkgs.writeText "launcher-ai-config.yml" ''
     advisor:
       enabled: false
@@ -260,8 +247,6 @@ let
       headsetFallbackSink = builtins.toJSON cfg.headsetFallbackSink;
       workTasksEnabled = builtins.toJSON backends.workTasks.enable;
       workProviderLabel = builtins.toJSON backends.workTasks.label;
-      herdrAppEnabled = builtins.toJSON config.tomkoreny.herdr-app.enable;
-      ternEnabled = builtins.toJSON config.tomkoreny.tern.enable;
       herdr = lib.getExe herdrPackage;
       hyprctl = lib.getExe' config.wayland.windowManager.hyprland.package "hyprctl";
       omp = lib.getExe config.programs.omp.package;
@@ -394,11 +379,8 @@ let
     usageHelper = "${./system-usage.py}";
     uwsm = lib.getExe pkgs.uwsm;
   };
-  herdrAppService = pkgs.replaceVars ./HerdrAppService.qml {
-    herdrAppAgents = lib.getExe herdrAppAgents;
-  };
-  ternService = pkgs.replaceVars ./TernService.qml {
-    ternAgents = lib.getExe backends.helpers.ternAgents;
+  agentService = pkgs.replaceVars ./AgentService.qml {
+    barPanels = lib.getExe backends.helpers.panels;
   };
   systemUsageIndicator = pkgs.replaceVars ./SystemUsageIndicator.qml {
     inherit (themeVars) fontFamily muted text;
@@ -511,8 +493,7 @@ in
       "quickshell/tom-bar/UnitStatusService.qml".source = unitStatusService;
       "quickshell/tom-bar/SystemUsageService.qml".source = systemUsageService;
       "quickshell/tom-bar/SystemUsageIndicator.qml".source = systemUsageIndicator;
-      "quickshell/tom-bar/HerdrAppService.qml".source = herdrAppService;
-      "quickshell/tom-bar/TernService.qml".source = ternService;
+      "quickshell/tom-bar/AgentService.qml".source = agentService;
       "quickshell/tom-bar/BarPanel.qml".source = barPanel;
       "quickshell/tom-bar/HeadsetSettingsPopup.qml".source = headsetSettingsPopup;
       "quickshell/tom-bar/VolumePopup.qml".source = volumePopup;

@@ -172,8 +172,14 @@ sketchybar --add item timers right \
   --set timers update_freq=1 script="$plugin timers" click_script="$panel toggle timers"
 
 add_separator herdr
+# widgets.py lights the item up for a moment when an agent has finished.
 sketchybar --add item herdr right \
-  --set herdr update_freq=2 script="$plugin herdr" click_script="$panel toggle herdr"
+  --set herdr \
+  background.drawing=on \
+  background.color=0x00000000 \
+  background.corner_radius=6 \
+  background.height=22 \
+  update_freq=2 script="$plugin herdr" click_script="$panel toggle herdr"
 
 # Shown only when the macOS auto-upgrade failed, stalled or never reported,
 # like the NixOS upgrade warning at the left end of the Quickshell status

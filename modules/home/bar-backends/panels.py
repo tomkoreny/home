@@ -10,24 +10,31 @@ panels from the same description, a model:
   input {placeholder, button, command, presets}
                                 a field whose text is appended to `command`
   lines [{text, tone}]          text above the rows
-  sections [{title, note, tone, rows}]
+  calendar {today, until, first, last}
+                                a month to pick a day in, between the months
+                                `first` and `last`; shows the sections dated
+                                from `today` to `until`, or the picked day's
+  sections [{title, note, tone, rows, date}]
   empty, footer                 text without rows, and below them
 
 and each row:
 
   id, title, detail, detailTone, meta, icon, tone, fraction (a 0..1 meter)
+  detailLines                   how many lines `detail` may take, 1 by default
+  keywords                      text a search matches without showing it
   command, label                what clicking it runs, and that in words
   closes                        the command shows another app
   check {command, label, done}  a checkbox with its own command
   buttons [{icon, label, command, tone}]
-  hidden                        listed only while a search matches it
+  hidden                        listed only while a search matches it or its
+                                day is picked
 
 A tone is accent, muted (the warning colour), subdued or text. A command is
 [widget, action, argument...], which `perform` carries out.
 
 The macOS bar imports this module, because its widgets already hold the data.
 The Quickshell bar runs it as `bar-panels WIDGET [ACTION ARGUMENT...]`: without
-an action it prints the model.
+an action it prints the model. `bar-panels watch` keeps printing the agents.
 """
 
 import json
@@ -39,7 +46,7 @@ import subprocess
 import sys
 import time
 import unicodedata
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 # Programs and paths, which differ between the hosts (see default.nix). An
 # empty one belongs to something this host does not have.
@@ -50,6 +57,8 @@ ICON_CLOSE = "\U000f0156"
 ICON_PAUSE = "\U000f03e4"
 ICON_PLAY = "\U000f040a"
 ICON_CONSOLE = "\U000f018d"
+ICON_EVENT = "\U000f00ed"
+ICON_CALL = "\U000f0567"
 
 AI_PROVIDERS = {"openai-codex": ("Codex", ["7d"]), "anthropic": ("Claude", ["5h", "7d"])}
 
@@ -180,7 +189,15 @@ def short_path(path: str) -> str:
     return re.sub(r"^/(?:Users|home)/[^/]+", "~", path)
 
 
-def agent_row(state: str, title: str, path: str, place: str, command: list[str]) -> dict:
+def gist(message: str) -> str:
+    """The start of an agent's message as plain text."""
+    text = re.sub(r"```.*?(```|$)", " ", message, flags=re.DOTALL)
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)  # links
+    text = re.sub(r"^\s*(#+|>|[-*]|\d+\.)\s+", "", text, flags=re.MULTILINE)
+    return " ".join(re.sub(r"\*\*|`", "", text).split())[:240]
+
+
+def agent_row(state: str, title: str, path: str, place: str, command: list[str], message: str = "") -> dict:
     # Tern's titles start with the icon the agent picked for its thread.
     icon = "π"
     if title and unicodedata.category(title[0]) == "Co":
@@ -196,20 +213,24 @@ def agent_row(state: str, title: str, path: str, place: str, command: list[str])
     }
     if state == "terminal":
         row["hidden"] = True
+    # One that waits or has finished has said something worth reading here.
+    said = gist(message) if state in ("blocked", "unread") else ""
+    if said:
+        row |= {"detail": said, "detailLines": 2, "keywords": short_path(path)}
     return row
 
 
-def agents() -> tuple[dict, dict | None]:
-    """The agents panel, and how many agents are in each state.
+def agents() -> tuple[dict, dict | None, dict]:
+    """The agents panel, how many agents are in each state, and each one's.
 
     The counts are None while neither Herdr nor Tern is running.
     """
     payload = run_json([CONFIG["herdr"], "api", "snapshot"], timeout=10)
     snapshot = (payload or {}).get("result", {}).get("snapshot")
     terminals = app_terminals()
-    tern = run_json([CONFIG["ternAgents"], "--list"], timeout=10) if CONFIG["ternAgents"] else None
+    tern = run_json([CONFIG["ternAgents"]], timeout=10) if CONFIG["ternAgents"] else None
     if snapshot is None and terminals is None and tern is None:
-        return {"title": "Agents", "empty": "Neither Herdr nor Tern is running"}, None
+        return {"title": "Agents", "empty": "Neither Herdr nor Tern is running"}, None, {}
 
     found = []  # (state, row)
     for pane in (snapshot or {}).get("panes") or []:
@@ -233,7 +254,7 @@ def agents() -> tuple[dict, dict | None]:
             state = "unread"
         place = "Tern, remote" if agent["host"] else "Tern"
         command = ["herdr", "tern", agent["window"], str(agent["pane"])]
-        found.append((state, agent_row(state, agent["title"], agent["cwd"], place, command)))
+        found.append((state, agent_row(state, agent["title"], agent["cwd"], place, command, agent["message"])))
 
     counts = {state: sum(1 for each, _ in found if each == state) for state, _, _ in AGENT_SECTIONS}
     sections = []
@@ -251,7 +272,27 @@ def agents() -> tuple[dict, dict | None]:
     if counts["terminal"]:
         plural = "" if counts["terminal"] == 1 else "s"
         model["footer"] = f"Search also finds {counts['terminal']} terminal{plural} without an agent"
-    return model, counts
+    return model, counts, {row["id"]: state for state, row in found if state != "terminal"}
+
+
+def newly_finished(before: dict, now: dict) -> bool:
+    """Whether an agent finished between two `agents()` while nobody looked at it."""
+    return any(state == "unread" and before.get(agent, state) != state for agent, state in now.items())
+
+
+def watch_agents() -> None:
+    """Print the agents whenever something about them changes, one JSON per line."""
+    before: dict = {}
+    printed = ""
+    while True:
+        model, counts, states = agents()
+        finished = newly_finished(before, states)
+        before = states
+        text = json.dumps({"model": model, "counts": counts}, ensure_ascii=False, separators=(",", ":"))
+        if finished or text != printed:
+            print(json.dumps({"model": model, "counts": counts, "finished": finished}, ensure_ascii=False), flush=True)
+            printed = text
+        time.sleep(2)
 
 
 def open_agent(kind: str, *address: str) -> None:
@@ -384,7 +425,7 @@ def todo_sort_key(item: dict) -> tuple:
     return (item.get("due") or "9999-99-99", (item.get("title") or "").lower())
 
 
-def todo_row(item: dict, done: bool = False) -> dict:
+def todo_row(item: dict, done: bool = False, upcoming: bool = False) -> dict:
     task = item.get("id", "")
     due = item.get("due") or ""
     row = {
@@ -393,7 +434,7 @@ def todo_row(item: dict, done: bool = False) -> dict:
         "command": ["todos", "open", item.get("url", "")],
         "label": "Open in Notion",
         "closes": True,
-        "tone": "subdued" if done else "muted" if item.get("overdue") else "accent",
+        "tone": "subdued" if done or upcoming else "muted" if item.get("overdue") else "accent",
         "check": (
             {"label": "Reopen", "command": ["todos", "reopen", task], "done": True}
             if done
@@ -403,6 +444,8 @@ def todo_row(item: dict, done: bool = False) -> dict:
     if item.get("overdue") and not done:
         row["detail"] = f"Due {date.fromisoformat(due[:10]):%a %-d %b}"
         row["detailTone"] = "muted"
+    if upcoming:
+        row["detail"] = day_name(date.fromisoformat(due[:10]))
     return row
 
 
@@ -410,6 +453,7 @@ def todos_model(payload: dict) -> dict:
     items = sorted(payload.get("items") or [], key=todo_sort_key)
     overdue = [item for item in items if item.get("overdue")]
     due_today = [item for item in items if not item.get("overdue")]
+    upcoming = sorted(payload.get("upcoming") or [], key=todo_sort_key)
     done = payload.get("completedToday") or []
     model = {
         "title": "Tasks",
@@ -417,9 +461,10 @@ def todos_model(payload: dict) -> dict:
         "sections": [
             {"title": "Overdue", "note": str(len(overdue)), "tone": "muted", "rows": [todo_row(item) for item in overdue]},
             {"title": "Today", "note": str(len(due_today)), "tone": "text", "rows": [todo_row(item) for item in due_today]},
+            {"title": "Next 7 days", "note": str(len(upcoming)), "rows": [todo_row(item, upcoming=True) for item in upcoming]},
             {"title": "Done today", "note": str(len(done)), "rows": [todo_row(item, done=True) for item in done]},
         ],
-        "empty": "Nothing due today",
+        "empty": "Nothing due in the next 7 days",
         "refresh": ["todos"],
     }
     if payload.get("error"):
@@ -456,6 +501,104 @@ def work_model(payload: dict) -> dict:
     return model
 
 
+# --- clock and calendar ----------------------------------------------------------
+
+# How far ahead the clock's panel lists events unless a day is picked.
+AGENDA_DAYS = 14
+# Exchange keeps a cancelled meeting and says so in its title only.
+CANCELLED = re.compile(r"(?:Cancell?ed|Zrušen[oáýé]):", re.IGNORECASE)
+
+
+def day_name(day: date) -> str:
+    distance = (day - date.today()).days
+    return {0: "Today", 1: "Tomorrow"}.get(distance) or f"{day:%a %-d %b}"
+
+
+def event_days(event: dict) -> tuple[date, date]:
+    """The first and last day an event touches; its end is exclusive."""
+    start, end = datetime.fromisoformat(event["start"]), datetime.fromisoformat(event["end"])
+    last = end - timedelta(seconds=1) if end > start else start
+    return start.date(), last.date()
+
+
+def event_time(event: dict, day: date, first: date, last: date) -> str:
+    """When an event takes place on one of its days."""
+    start, end = event["start"][11:16], event["end"][11:16]
+    if event["allDay"] or first < day < last:
+        return "all day"
+    if first == last:
+        return start if start == end else f"{start}–{end}"
+    return f"from {start}" if day == first else f"until {end}"
+
+
+def calendar_events() -> dict:
+    """What this machine's calendar collector last wrote (see default.nix)."""
+    try:
+        with open(CONFIG["calendar"]) as file:
+            return json.load(file)
+    except (OSError, ValueError):
+        return {"error": "The calendars have not been read yet"}
+
+
+def clock_model(payload: dict) -> dict:
+    now = datetime.now()
+    today = now.date()
+    this_month = today.replace(day=1)
+    first_month = (this_month - timedelta(days=1)).replace(day=1)
+    last_month = this_month
+    for _ in range(CONFIG["calendarMonths"]):
+        last_month = (last_month + timedelta(days=32)).replace(day=1)
+    range_end = (last_month + timedelta(days=32)).replace(day=1)
+
+    days: dict[date, list[dict]] = {}
+    seen = set()  # the same holiday comes with every account
+    events = payload.get("events") or []
+    for event in sorted(events, key=lambda event: (not event["allDay"], event["start"], event["title"])):
+        same = (event["title"].casefold(), event["start"], event["end"])
+        if same in seen or CANCELLED.match(event["title"]):
+            continue
+        seen.add(same)
+        first, last = event_days(event)
+        over = not event["allDay"] and datetime.fromisoformat(event["end"]) <= now
+        going_on = not event["allDay"] and datetime.fromisoformat(event["start"]) <= now and not over
+        location = event.get("location") or ""
+        link = event.get("link") or ""
+        day = max(first, first_month)
+        while day <= last and day < range_end:
+            row = {
+                "id": f"{day} {event['start']} {event['title']}",
+                "icon": ICON_CALL if link else ICON_EVENT,
+                "title": event["title"] or "Untitled",
+                "detail": event["calendar"] if not location or location.startswith("http") else location,
+                "meta": event_time(event, day, first, last),
+                "tone": "accent" if going_on and day == today else "text",
+            }
+            if link:
+                row |= {"command": ["clock", "open", link], "label": "Join the call", "closes": True}
+            # An event of several days is announced once, and one that is over
+            # today no more; picking the day still shows both.
+            if over or day > max(first, today):
+                row["hidden"] = True
+            days.setdefault(day, []).append(row)
+            day += timedelta(days=1)
+
+    model = {
+        "title": f"{now:%A, %-d %B %Y}",
+        "status": f"Week {today.isocalendar().week}",
+        "calendar": {
+            "today": today.isoformat(),
+            "until": (today + timedelta(days=AGENDA_DAYS - 1)).isoformat(),
+            "first": f"{first_month:%Y-%m}",
+            "last": f"{last_month:%Y-%m}",
+        },
+        "sections": [{"title": day_name(day), "date": day.isoformat(), "rows": days[day]} for day in sorted(days)],
+        "empty": "Nothing in the next two weeks",
+    }
+    if payload.get("error"):
+        model["lines"] = [{"text": payload["error"], "tone": "muted"}]
+    return model
+
+
 # --- actions and the command line ----------------------------------------------
 
 
@@ -485,6 +628,8 @@ def model(widget: str) -> dict | None:
     """
     if widget == "herdr":
         return agents()[0]
+    if widget == "clock":
+        return clock_model(calendar_events())
     build, command = {
         "timers": (timers_model, [CONFIG["timer"], "list"]),
         "ai": (ai_model, [CONFIG["omp"], "usage", "--json"]),
@@ -497,7 +642,9 @@ def model(widget: str) -> dict | None:
 
 def main() -> None:
     widget, *command = sys.argv[1:]
-    if command:
+    if widget == "watch":
+        watch_agents()
+    elif command:
         try:
             perform(widget, *command)
         except ActionFailed as error:

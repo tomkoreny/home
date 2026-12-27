@@ -29,23 +29,6 @@ ShellRoot {
     readonly property bool audioMuted: audio ? audio.muted : false
     readonly property int volumePercent: audio ? Math.round(audio.volume * 100) : 0
     property bool showSeconds: false
-    property int herdrWorking: 0
-    property int herdrBlocked: 0
-    property int herdrIdle: 0
-    property string herdrSummary: "Herdr · unavailable"
-    // The π item counts both Herdrs, the TUI's server above and the app's
-    // herdr-core, and Tern.
-    readonly property int agentsWorking: herdrWorking + herdrApp.working + tern.working
-    readonly property int agentsBlocked: herdrBlocked + herdrApp.blocked + tern.blocked
-    readonly property string herdrAppSummary: herdrApp.running
-        ? agentSummary("Herdr app", herdrApp.working, herdrApp.blocked, herdrApp.idle)
-        : "Herdr app · not running"
-    readonly property string ternSummary: tern.running
-        ? agentSummary("Tern", tern.working, tern.blocked, tern.idle)
-        : "Tern · not running"
-    readonly property string agentsSummary: [herdrSummary]
-        .concat(herdrApp.enabled ? [herdrAppSummary] : [], tern.enabled ? [ternSummary] : [])
-        .join("\n")
     property string foregroundAppId: ""
     property var aiUsageAccounts: []
     property bool aiUsageStale: false
@@ -83,15 +66,11 @@ ShellRoot {
         }
     }
 
+    // Looking at an agent in Herdr's own terminal window dismisses its
+    // notification, so Herdr is only asked while there is one.
     function refreshHerdr(): void {
-        if (activeWindowSnapshot.running || herdrSnapshot.running)
-            return;
-        if (notifications.hasOmpCompletion) {
+        if (notifications.hasOmpCompletion && !activeWindowSnapshot.running && !herdrSnapshot.running)
             activeWindowSnapshot.running = true;
-        } else {
-            foregroundAppId = "";
-            herdrSnapshot.running = true;
-        }
     }
 
     function updateForeground(payload: string): void {
@@ -103,35 +82,14 @@ ShellRoot {
         herdrSnapshot.running = true;
     }
 
-    function agentSummary(label: string, working: int, blocked: int, idle: int): string {
-        const parts = [];
-        if (working > 0)
-            parts.push(`${working} working`);
-        if (blocked > 0)
-            parts.push(`${blocked} blocked`);
-        if (idle > 0)
-            parts.push(`${idle} idle`);
-        return parts.length > 0 ? `${label} · ${parts.join(" · ")}` : `${label} · no agents`;
-    }
-
     function updateHerdr(payload: string): void {
         try {
-            const snapshot = JSON.parse(payload).result.snapshot;
-            const agents = snapshot.agents ?? [];
             notifications.reconcileHerdr(
-                snapshot,
+                JSON.parse(payload).result.snapshot,
                 foregroundAppId === "com.mitchellh.ghostty"
             );
-            herdrWorking = agents.filter(agent => agent.agent_status === "working").length;
-            herdrBlocked = agents.filter(agent => agent.agent_status === "blocked").length;
-            herdrIdle = agents.filter(agent => agent.agent_status === "idle"
-                || agent.agent_status === "done").length;
-            herdrSummary = agentSummary("Herdr", herdrWorking, herdrBlocked, herdrIdle);
         } catch (error) {
-            herdrWorking = 0;
-            herdrBlocked = 0;
-            herdrIdle = 0;
-            herdrSummary = "Herdr · unavailable";
+            // Herdr's server is not running.
         }
     }
 
@@ -197,7 +155,10 @@ ShellRoot {
                     providerId: provider.id,
                     label: email ? `${provider.label} · ${email}` : provider.label,
                     email: email,
-                    barLimits: barLimits,
+                    // A window without a limit says nothing, unless it is all there is.
+                    barLimits: barLimits.some(limit => limit.remaining !== null)
+                        ? barLimits.filter(limit => limit.remaining !== null)
+                        : barLimits.slice(0, 1),
                     limits: limits
                 });
             });
@@ -421,13 +382,8 @@ ShellRoot {
     SystemUsageService {
         id: systemUsage
     }
-    HerdrAppService {
-        id: herdrApp
-        enabled: @herdrAppEnabled@
-    }
-    TernService {
-        id: tern
-        enabled: @ternEnabled@
+    AgentService {
+        id: agents
     }
 
     Connections {
@@ -468,7 +424,7 @@ ShellRoot {
         overlayController: overlays
         anchors: root.panelAnchors
         barHeight: root.barHeight
-        ownModels: ({ upgrade: upgradeStatus.panel, backup: backupStatus.panel })
+        ownModels: ({ herdr: agents.model, upgrade: upgradeStatus.panel, backup: backupStatus.panel })
         warnings: ({
             todos: todos.stale && todos.error !== "" ? `Notion did not answer: ${todos.error}` : "",
             work: workTasks.stale && workTasks.error !== "" ? `${@workProviderLabel@} did not answer: ${workTasks.error}` : ""
@@ -483,7 +439,13 @@ ShellRoot {
             else if (widget === "work")
                 workTasks.refresh();
         }
-        onLogRequested: widget => (widget === "backup" ? backupStatus : upgradeStatus).openLog()
+        onOwnCommand: (widget, action) => {
+            const service = widget === "backup" ? backupStatus : upgradeStatus;
+            if (action === "log")
+                service.openLog();
+            else
+                service.retry();
+        }
     }
     // The tasks' panels are read from what these services last fetched.
     Connections {
@@ -553,9 +515,9 @@ ShellRoot {
     IpcHandler {
         target: "panel"
 
-        // herdr, timers, ai, todos, work, upgrade or backup
+        // herdr, timers, ai, todos, work, clock, upgrade or backup
         function toggle(widget: string): bool {
-            const known = ["herdr", "timers", "ai", "todos", "work", "upgrade", "backup"].includes(widget);
+            const known = ["herdr", "timers", "ai", "todos", "work", "clock", "upgrade", "backup"].includes(widget);
             if (known)
                 barPanel.toggle(widget, null);
             return known;
@@ -632,6 +594,7 @@ ShellRoot {
             backupStatusService: backupStatus
             overlayController: overlays
             panelController: barPanel
+            agentService: agents
             headsetPopupController: headsetPopup
             volumePopupController: volumePopup
             timerService: timers

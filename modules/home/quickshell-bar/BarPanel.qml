@@ -27,6 +27,8 @@ Scope {
     property var models: ({})
     property string error: ""
     property string selected: ""
+    property string shownMonth: "" // yyyy-mm, of the calendar
+    property string picked: "" // yyyy-mm-dd, or none
 
     property var readQueue: []
     property var runQueue: [] // {command, rowId, fromField}, the first one running
@@ -37,7 +39,8 @@ Scope {
     // The bar's own services refresh the data behind a panel: on opening it, on
     // its refresh button, and after one of its commands.
     signal updateRequested(string widget)
-    signal logRequested(string widget)
+    // A command of one of the bar's own models.
+    signal ownCommand(string widget, string action)
 
     readonly property var model: ownModels[widget] ?? models[widget] ?? ({ title: "Loading…" })
     readonly property var field: model.input ?? (model.search ? { placeholder: model.search } : null)
@@ -47,7 +50,7 @@ Scope {
     // Headings and rows in the order they are drawn.
     readonly property var entries: {
         const drawn = [];
-        for (const section of model.sections ?? []) {
+        for (const section of (model.sections ?? []).filter(section => listed(section))) {
             const rows = section.rows.filter(row => matches(row));
             if (rows.length === 0)
                 continue;
@@ -61,7 +64,15 @@ Scope {
         }
         return drawn;
     }
-    readonly property string emptyText: entries.length > 0 ? "" : words.length > 0 ? "Nothing matches" : model.empty ?? ""
+    readonly property string emptyText: entries.length > 0 ? "" : words.length > 0 ? "Nothing matches" : picked !== "" ? `Nothing on ${dayText(picked)}` : model.empty ?? ""
+
+    // The calendar. Days are handled as yyyy-mm-dd in UTC, away from clock
+    // changes.
+    readonly property var calendar: model.calendar ?? null
+    readonly property var monthNames: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    readonly property var weekdayNames: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    readonly property string firstDrawnDay: shownMonth === "" ? "" : dayAt(`${shownMonth}-01`, -weekday(`${shownMonth}-01`))
+    readonly property var datedDays: calendar ? (model.sections ?? []).map(section => section.date) : []
     readonly property string footerText: words.length > 0 ? "" : model.footer ?? ""
 
     onEntriesChanged: {
@@ -80,10 +91,49 @@ Scope {
 
     function matches(row: var): bool {
         if (words.length === 0)
-            return !row.hidden;
-        const text = fold([row.title, row.detail, row.meta].filter(part => part).join(" "));
+            return !row.hidden || picked !== "";
+        const text = fold([row.title, row.detail, row.meta, row.keywords].filter(part => part).join(" "));
         return words.every(word => text.includes(word));
     }
+
+    function dayAt(day: string, by: int): string {
+        return new Date(Date.parse(`${day}T00:00:00Z`) + by * 86400000).toISOString().slice(0, 10);
+    }
+
+    function weekday(day: string): int {
+        return (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
+    }
+
+    function dayText(day: string): string {
+        return `${weekdayNames[weekday(day)]} ${Number(day.slice(8))} ${monthNames[Number(day.slice(5, 7)) - 1].slice(0, 3)}`;
+    }
+
+    function listed(section: var): bool {
+        if (!calendar)
+            return true;
+        if (picked !== "")
+            return section.date === picked;
+        return section.date >= calendar.today && section.date <= calendar.until;
+    }
+
+    // Picks a day, or with "" goes back to today and what comes up.
+    function pick(day: string): void {
+        const month = (day || calendar.today).slice(0, 7);
+        if (month < calendar.first || month > calendar.last)
+            return;
+        picked = day;
+        shownMonth = month;
+        list.contentY = 0;
+    }
+
+    function turnMonth(by: int): void {
+        const index = Number(shownMonth.slice(0, 4)) * 12 + Number(shownMonth.slice(5)) - 1 + by;
+        const month = `${Math.floor(index / 12)}-${String(index % 12 + 1).padStart(2, "0")}`;
+        if (month >= calendar.first && month <= calendar.last)
+            shownMonth = month;
+    }
+
+    onCalendarChanged: if (calendar && shownMonth === "") shownMonth = calendar.today.slice(0, 7)
 
     function isOpen(name: string): bool {
         return shown && widget === name;
@@ -98,6 +148,8 @@ Scope {
         error = "";
         input.text = "";
         selected = "";
+        picked = "";
+        shownMonth = calendar ? calendar.today.slice(0, 7) : "";
         list.contentY = 0;
         shown = true;
         focusField();
@@ -161,9 +213,10 @@ Scope {
         if (runQueue.some(run => JSON.stringify(run.command) === same) || (rowId !== "" && !closes && busyRows.includes(rowId)))
             return;
         error = "";
-        if (command[1] === "log") {
-            close();
-            logRequested(command[0]);
+        if (command[1] === "log" || command[1] === "retry") {
+            if (closes)
+                close();
+            ownCommand(command[0], command[1]);
         } else if (closes) {
             close();
             Quickshell.execDetached(["@barPanels@"].concat(command));
@@ -232,7 +285,7 @@ Scope {
     }
 
     // Read every panel once, so that the first opening has something to show.
-    Component.onCompleted: ["herdr", "timers", "ai", "todos", "work"].forEach(name => refresh(name))
+    Component.onCompleted: ["timers", "ai", "todos", "work", "clock"].forEach(name => refresh(name))
 
     Process {
         id: reader
@@ -264,9 +317,9 @@ Scope {
     }
 
     Timer {
-        interval: root.widget === "timers" ? 1000 : 2000
+        interval: root.widget === "timers" ? 1000 : 30000
         repeat: true
-        running: root.isOpen("timers") || root.isOpen("herdr")
+        running: root.isOpen("timers") || root.isOpen("clock")
         onTriggered: root.refresh(root.widget)
     }
 
@@ -366,6 +419,7 @@ Scope {
             readonly property real fixedHeight: 26 + header.height
                 + (root.field ? 10 + form.height : 0)
                 + (root.presets.length > 0 ? 10 + presetRow.height : 0)
+                + (root.calendar ? 10 + calendarColumn.height : 0)
                 + (root.error !== "" ? 10 + errorLine.height : 0)
                 + (root.lines.length > 0 ? 10 + lineColumn.height : 0)
                 + (root.entries.length > 0 ? 10 : 0)
@@ -393,8 +447,15 @@ Scope {
                 anchors.fill: parent
                 Keys.onPressed: event => {
                     const control = event.modifiers === Qt.ControlModifier;
+                    const days = ({ [Qt.Key_Left]: -1, [Qt.Key_Right]: 1, [Qt.Key_Up]: -7, [Qt.Key_Down]: 7 })[event.key];
                     if (event.key === Qt.Key_Escape)
                         root.close();
+                    else if (root.calendar && days !== undefined)
+                        root.pick(root.dayAt(root.picked || root.calendar.today, days));
+                    else if (root.calendar && (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown))
+                        root.turnMonth(event.key === Qt.Key_PageUp ? -1 : 1);
+                    else if (root.calendar && event.key === Qt.Key_Home)
+                        root.pick("");
                     else if (event.key === Qt.Key_Down || (control && event.key === Qt.Key_N))
                         root.step(1);
                     else if (event.key === Qt.Key_Up || (control && event.key === Qt.Key_P))
@@ -557,6 +618,125 @@ Scope {
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: root.run(root.field.command.concat([parent.modelData]), "", false, false)
+                                }
+                            }
+                        }
+                    }
+
+                    Column {
+                        id: calendarColumn
+
+                        width: parent.width
+                        visible: root.calendar !== null
+
+                        Item {
+                            width: parent.width
+                            height: 28
+
+                            GlyphButton {
+                                visible: root.calendar !== null && root.shownMonth > root.calendar.first
+                                glyph: "󰅁"
+                                label: "Previous month"
+                                onPressed: root.turnMonth(-1)
+                            }
+
+                            Label {
+                                anchors.centerIn: parent
+                                text: root.shownMonth === "" ? "" : `${root.monthNames[Number(root.shownMonth.slice(5)) - 1]} ${root.shownMonth.slice(0, 4)}`
+                                font.weight: Font.DemiBold
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    anchors.margins: -6
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.pick("")
+                                }
+                            }
+
+                            GlyphButton {
+                                x: parent.width - width
+                                visible: root.calendar !== null && root.shownMonth < root.calendar.last
+                                glyph: "󰅂"
+                                label: "Next month"
+                                onPressed: root.turnMonth(1)
+                            }
+                        }
+
+                        Item {
+                            width: 1
+                            height: 4
+                        }
+
+                        Row {
+                            Repeater {
+                                model: root.weekdayNames
+
+                                Text {
+                                    required property string modelData
+
+                                    width: calendarColumn.width / 7
+                                    height: 18
+                                    text: modelData.slice(0, 2)
+                                    color: "@subdued@"
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    font.family: "@fontFamily@"
+                                    font.pixelSize: 11
+                                }
+                            }
+                        }
+
+                        Grid {
+                            columns: 7
+
+                            Repeater {
+                                model: 42
+
+                                Rectangle {
+                                    id: dayCell
+
+                                    required property int index
+                                    readonly property string day: root.firstDrawnDay === "" ? "" : root.dayAt(root.firstDrawnDay, index)
+                                    readonly property bool today: root.calendar !== null && day === root.calendar.today
+                                    readonly property bool otherMonth: day.slice(0, 7) !== root.shownMonth
+
+                                    width: calendarColumn.width / 7
+                                    height: 30
+                                    radius: 8
+                                    opacity: otherMonth ? 0.5 : 1
+                                    color: dayMouse.containsMouse || (day !== "" && day === root.picked) ? "@accentSurface@" : "transparent"
+                                    border.width: day !== "" && day === root.picked ? 1 : 0
+                                    border.color: "@accent@"
+
+                                    Text {
+                                        id: dayNumber
+
+                                        anchors.centerIn: parent
+                                        text: Number(dayCell.day.slice(8))
+                                        color: dayCell.today ? "@accent@" : dayCell.otherMonth ? "@subdued@" : "@text@"
+                                        font.family: "@fontFamily@"
+                                        font.pixelSize: 13
+                                        font.weight: dayCell.today ? Font.DemiBold : Font.Normal
+                                    }
+
+                                    Rectangle {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        y: 22
+                                        width: 4
+                                        height: 4
+                                        visible: root.datedDays.includes(dayCell.day)
+                                        radius: 2
+                                        color: dayNumber.color
+                                    }
+
+                                    MouseArea {
+                                        id: dayMouse
+
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.pick(dayCell.day === root.picked ? "" : dayCell.day)
+                                    }
                                 }
                             }
                         }
@@ -796,6 +976,8 @@ Scope {
                                                 text: entry.entryData.detail ?? ""
                                                 color: root.toneColor(entry.entryData.detailTone ?? "subdued")
                                                 elide: Text.ElideRight
+                                                wrapMode: maximumLineCount > 1 ? Text.Wrap : Text.NoWrap
+                                                maximumLineCount: entry.entryData.detailLines ?? 1
                                                 font.pixelSize: 11
                                             }
                                         }

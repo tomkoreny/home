@@ -21,7 +21,9 @@ adding another hard-coded visual convention.
 | --- | --- | --- |
 | Application launcher | `Super + R` | `Launcher.qml`, `LauncherData.qml` |
 | AI launcher | `Super + A` or `? question` | `Launcher.qml`, `LauncherData.qml` |
-| Herdr panes | `Super + H` or `h query` | `Launcher.qml`, `LauncherData.qml` |
+| Agents | `Super + H` or click π in the bar | `BarPanel.qml`, `AgentService.qml`, `bar-backends/panels.py` |
+| Calendar | `Super + K` or click the clock in the bar | `BarPanel.qml`, `bar-backends/calendar-evolution.py` |
+| Herdr panes | `h query` in the launcher | `Launcher.qml`, `LauncherData.qml` |
 | Cameras | `Super + U` or `cam query` | `Launcher.qml`, `LauncherData.qml` |
 | Clipboard history | `Super + Shift + V` or `clip query` | `Launcher.qml`, `LauncherData.qml` |
 | Bar panels | Click the agents, timers, AI limits, tasks, or a warning in the bar | `BarPanel.qml`, `bar-backends/panels.py` |
@@ -66,26 +68,28 @@ follows:
 | --- | --- | --- |
 | NixOS upgrade | Red `upgrade` when the last hourly auto-upgrade failed, or `no upgrade` when none has finished for 24 hours or no status record exists three hours after boot; hidden otherwise | Click to open its panel, which leads to the `nixos-upgrade.service` journal; hover for the first Nix error, the revision the run was for, and the time of the last successful upgrade. |
 | Desktop backup | Red `backup` when the last nightly restic backup failed, or `no backup` when none has finished for 50 hours; hidden otherwise | Click to open its panel, which leads to the `restic-backups-desktop.service` journal; hover for the first error and the time of the last successful backup. |
-| Herdr | Working-agent count and blocked count across the Herdr TUI, the Herdr app, and Tern | Click to open the agents panel; hover for the working/blocked/idle summary of each. |
+| Herdr | Working-agent count and blocked count across the Herdr TUI, the Herdr app, and Tern | Lights up for five seconds when an agent finishes while nobody is looking at it. Click to open the agents panel; hover for how many are in each state. |
 | Timers | Remaining time for the next running timer and `+N` for additional timers | Click to open the timers panel. |
-| AI limits | OpenAI Codex weekly limit and Claude five-hour/weekly limits, including compact reset times | Click to open the limits panel, whose refresh button invalidates OMP usage; hover for every reported limit and exact reset time. |
+| AI limits | OpenAI Codex weekly limit and Claude five-hour/weekly limits, including compact reset times; one the provider does not report is left out | Click to open the limits panel, whose refresh button invalidates OMP usage; hover for every reported limit and exact reset time. |
 | Notion tasks | Today count and, when non-zero, overdue count | Click to open the tasks panel; hover for freshness or cache errors. |
 | Work tasks | Briefcase and actionable assigned count; hidden at zero | Click to open the work tasks panel; hover for provider and freshness. |
 | Audio | PipeWire default-sink volume and mute state, then the Arctis headset battery while the headset is on and the spare battery charging in its base | Click the volume to open the sound popover; middle-click to toggle mute; click a battery to open the Arctis settings; hover for the volume and both batteries. |
 | System tray | Quickshell system-tray items | Left click activates, middle click performs secondary activation, and right click opens the nested menu. |
-| Clock | Time and abbreviated date; hidden while the Arctis base answers, because its OLED shows the clock | Click to toggle seconds; hover for the full date. |
+| Clock | Time and abbreviated date; hidden while the Arctis base answers, because its OLED shows the clock | Click to open the calendar panel; middle-click to toggle seconds; hover for the full date. |
 | Notifications | Bell/DND state and unread badge | Click to open the notification centre. |
 | Session | Power glyph | Click to open the session menu. |
 
-Herdr and Tern are sampled every two seconds. Tern's count includes agents on
-other machines its windows show. With every Tern window closed, only this
-machine's agents count, and one waiting for an answer counts as idle.
+Herdr and Tern are sampled every two seconds by one `bar-panels watch`, which
+`AgentService.qml` keeps running. Tern's count includes agents on other machines
+its windows show. With every Tern window closed, only this machine's agents
+count, and one waiting for an answer counts as idle.
 
 AI limits and the compact Notion task list refresh every five minutes; clicking
 either widget refreshes it immediately.
 The Notion background refresh is intentionally the small `widget` query: Tom's
-incomplete tasks due today or earlier. Unassigned and All tasks are fetched only
-when those manager tabs open.
+incomplete tasks due within a week. The count and the desktop panel use those due
+today or earlier. Unassigned and All tasks are fetched only when those manager
+tabs open.
 
 The upgrade and backup widgets each read a status file that the unit's stop hook
 rewrites after every run: `/var/lib/nixos-upgrade-status/status.json` (see
@@ -105,7 +109,7 @@ hides a missing record.
 
 ### Panels
 
-The agents, timers, AI limits, Notion tasks, work tasks, and warnings each open
+The agents, timers, AI limits, Notion tasks, work tasks, clock, and warnings each open
 a panel under their bar item. A second click, a click elsewhere, or `Escape`
 closes it, and a click on another item opens that one instead. The same panels
 open on macOS: `bar-backends/panels.py` describes what each shows and carries
@@ -114,16 +118,38 @@ that description with the same sizes. Change the two together.
 
 | Panel | Shows | Actions |
 | --- | --- | --- |
-| agents | agents of the Herdr TUI, the Herdr app, and Tern in one list: waiting for you, working, finished but not seen yet, idle. Terminals without an agent are listed only while a search matches them | click or `Enter` opens it where it runs: a TUI pane with `herdr-view` in Ghostty, the others in their app, which comes forward |
+| agents | agents of the Herdr TUI, the Herdr app, and Tern in one list: waiting for you, working, finished but not seen yet, idle. One that waits or has finished shows its last message (Tern only), the others their folder. Terminals without an agent are listed only while a search matches them | click or `Enter` opens it where it runs: a TUI pane with `herdr-view` in Ghostty, the others in their app, which comes forward |
 | timers | each timer with its remaining time | the field (`20m pasta`) or a preset adds one; buttons pause, resume, and cancel |
 | AI limits | every limit of every account with what is left and when it resets | refresh runs `omp usage invalidate` |
-| Notion tasks | overdue tasks, today's, and those completed today from this machine | the field adds a task (see [Capture](#capture) for its tokens); the checkbox completes or reopens; the title opens Notion |
+| Notion tasks | overdue tasks, today's, those of the next seven days, and those completed today from this machine | the field adds a task (see [Capture](#capture) for its tokens); the checkbox completes or reopens; the title opens Notion |
 | work tasks | actionable tasks with their status | the title opens the issue; refresh |
-| upgrade, backup | age, revision, first error line, and last success of the unit | opens the unit's log |
+| clock | a month, with a dot under each day that has events, and the events of the next two weeks | a day lists its own events, and picking it again or the month's name goes back; an event with a video call opens the call |
+| upgrade, backup | age, revision, first error line, and last success of the unit | runs the unit again, or opens its log |
 
 The search in the agents panel ignores case and diacritics. `Down` and `Up`, or
 `Ctrl + N` and `Ctrl + P`, move through the rows and `Enter` opens the
-highlighted one.
+highlighted one. In the calendar the arrow keys move from day to day, `Page Up`
+and `Page Down` turn the month, and `Home` goes back to today.
+
+#### Calendar events
+
+No account is configured for the bar: it shows the calendars that are ticked in
+Evolution on Linux and in the Calendar app on the Mac. Untick one there to keep
+it out. An event that several calendars carry is listed once, and cancelled ones
+are left out. A `bar-calendar` collector writes the events, from the start of last
+month to six months after this one, to `~/.cache/bar-backends/calendar.json`:
+
+- On Linux `bar-calendar.timer` runs `calendar-evolution.py` every 15 minutes. It
+  asks Evolution's data server to refresh first and names the accounts that could
+  not be reached in the panel.
+- On the Mac the launchd agent `org.nix-community.home.bar-calendar`
+  (`calendar-macos.m`) keeps running and writes whenever a calendar changes. macOS
+  asks once whether Bar Calendar may read the calendars; the answer is under
+  System Settings, Privacy & Security, Calendars. It asks again when the program
+  itself changes, which is why it is separate from `bar-panel`. Its log is
+  `~/Library/Logs/bar-calendar.log`.
+
+#### Data
 
 On Linux the task panels are read from the caches of `TodoService.qml` and
 `WorkTaskService.qml`, which stay the only ones to ask Notion and the work
@@ -500,7 +526,7 @@ Escape are all supported.
 `modules/home/sketchybar/` renders the status island on macOS with
 [SketchyBar](https://felixkratz.github.io/SketchyBar/). Quickshell needs
 Wayland layer-shell and Hyprland IPC, so only the data side is shared: the same
-`notion-todos`, `work-tasks`, `quickshell-timer`, and `tern-agents` helpers from
+`notion-todos`, `work-tasks`, `quickshell-timer`, and `bar-panels` helpers from
 `modules/home/bar-backends/` plus `herdr api snapshot`, `hc ls` for the Herdr
 app's agents, and `omp usage --json`.
 `tomkoreny.sketchybar.enable = true` in `homes/aarch64-darwin/tom@macos`
@@ -534,7 +560,7 @@ differences:
 - The backup item appears only when the last backup run failed or left files out
   (`backup`) or none has finished for a week, or yet (`no backup`). Its log is
   `/var/log/mac-backup.log`.
-- The clock opens a panel with the full date.
+- The backup cannot be run again from its panel, as that takes root on the Mac.
 
 SketchyBar's own popups only hold rows of text, so the panels are a separate
 process: the launchd agent `org.nix-community.home.bar-panel` (`bar-panel.m`)
@@ -651,7 +677,10 @@ does not prove QML interaction, monitor placement, focus, or compositor input.
 | File | Responsibility |
 | --- | --- |
 | `modules/home/bar-backends/panels.py` | Contents and commands of the bar panels on both platforms (`bar-panels`). |
-| `modules/home/bar-backends/default.nix` | Shared `tomkoreny.bar-backends` options, SOPS secrets, and the `quickshell-timer`, `notion-todos`, `work-tasks`, `tern-agents`, and `bar-panels` helper packages. |
+| `modules/home/bar-backends/default.nix` | Shared `tomkoreny.bar-backends` options, SOPS secrets, and the `quickshell-timer`, `notion-todos`, `work-tasks`, and `bar-panels` helper packages, and the calendar collectors' schedules. |
+| `modules/home/bar-backends/calendar-evolution.py` | Events of Evolution's calendars for the clock panel (`bar-calendar`, Linux). |
+| `modules/home/bar-backends/calendar-macos.m` | Events of the Mac's calendars for the clock panel (`bar-calendar`, macOS). |
+| `modules/home/quickshell-bar/AgentService.qml` | Agents of both Herdrs and Tern, from `bar-panels watch`. |
 | `modules/home/quickshell-bar/default.nix` | Home Manager options, substitutions, installed QML, and `quickshell-bar.service`. |
 | `modules/home/quickshell-bar/shell.qml` | Bar windows, status widgets, component wiring, and `tom-bar` IPC. |
 | `modules/home/quickshell-bar/Launcher.qml` | Launcher presentation, mode selection, ranking, keyboard behavior, calculator/converter UI. |

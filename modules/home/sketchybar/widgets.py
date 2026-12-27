@@ -32,6 +32,7 @@ AEROSPACE = "@aerospace@"  # empty when AeroSpace is disabled
 # Written by the auto-upgrade launchd agent (modules/darwin/auto-upgrade).
 UPGRADE_STATUS = "@upgradeStatus@"
 UPGRADE_LOG = "@upgradeLog@"
+UPGRADE_AGENT = f"gui/{os.getuid()}/org.nixos.auto-upgrade"
 # Written by the backup launchd daemons (modules/darwin/backup); empty when
 # this Mac has no backup to warn about.
 BACKUP_STATUS = "@backupStatus@"
@@ -41,6 +42,7 @@ PANEL_DIR = Path("@panelDir@")
 COLOR = {
     "accent": "@accent@",
     "accentSurface": "@accentSurface@",
+    "onAccent": "0xff11111b",
     "surface": "@surface@",
     "muted": "@muted@",
     "subdued": "@subdued@",
@@ -58,6 +60,7 @@ ICON_BRIEFCASE = "\uf0b1"
 ICON_CLOCK = "\U000f0954"
 ICON_CALENDAR = "\U000f00ed"
 ICON_FILE = "\U000f0219"
+ICON_REFRESH = "\U000f0450"
 ICON_BATTERY = ["\U000f008e"] + [chr(0xF007A + step) for step in range(9)] + ["\U000f0079"]
 ICON_BATTERY_CHARGING = "\U000f0084"
 ICON_ALERT = "\U000f0026"
@@ -227,7 +230,7 @@ def front_app() -> None:
 def clock() -> None:
     now = datetime.now()
     sketchybar("--set", "clock", f"label={ICON_CLOCK} {now:%H:%M}  {ICON_CALENDAR} {now:%a %-d %b}")
-    publish("clock", {"title": f"{now:%A, %-d %B %Y}"})
+    publish("clock", panels.clock_model(panels.calendar_events()))
 
 
 def battery() -> None:
@@ -249,16 +252,34 @@ def battery() -> None:
 # --- herdr -------------------------------------------------------------------
 
 
+# How long the item stays lit after an agent has finished unseen.
+HIGHLIGHT_SECONDS = 5
+
+
 def herdr() -> None:
-    model, counts = panels.agents()
+    model, counts, states = panels.agents()
     publish("herdr", model)
+    last = read_cache("agents.json") or {}
+    now = time.time()
+    lit_until = last.get("litUntil", 0)
+    if panels.newly_finished(last.get("states", {}), states):
+        lit_until = now + HIGHLIGHT_SECONDS
+    lit = lit_until > now
+    current = {"states": states, "litUntil": lit_until, "lit": lit}
+    if current != last:
+        write_cache("agents.json", current)
     if counts is None:
-        sketchybar("--set", "herdr", "label=π –", f"label.color={COLOR['subdued']}")
+        sketchybar("--set", "herdr", "label=π –", f"label.color={COLOR['subdued']}", "background.color=0x00000000")
         return
     working, blocked = counts["working"], counts["blocked"]
     label = f"π {working}  {ICON_CLOSE} {blocked}" if blocked else f"π {working}"
     color = COLOR["muted"] if blocked else COLOR["accent"] if working else COLOR["subdued"]
-    sketchybar("--set", "herdr", f"label={label}", f"label.color={color}")
+    fade = ["--animate", "sin", "20"] if lit != last.get("lit", False) else []
+    sketchybar(
+        *fade, "--set", "herdr", f"label={label}",
+        f"label.color={COLOR['onAccent'] if lit else color}",
+        f"background.color={COLOR['accent'] if lit else '0x00000000'}",
+    )
 
 
 # --- timers ------------------------------------------------------------------
@@ -352,8 +373,9 @@ def ai_usage() -> None:
         _, windows = panels.AI_PROVIDERS[account["provider"]]
         lines = []
         worst = None
-        for window_id in windows:
-            window = ai_window(account, window_id)
+        limits = [(window_id, ai_window(account, window_id)) for window_id in windows]
+        # A window without a limit says nothing, unless it is all there is.
+        for window_id, window in [each for each in limits if each[1]["remaining"] is not None] or limits[:1]:
             icon = ICON_TIMER if window_id == "5h" else ICON_CALENDAR
             if window["remaining"] is None:
                 lines.append([f"{icon} --", "subdued"])
@@ -450,7 +472,8 @@ def status_warning(
     stale_seconds: int,
     before_first_run: bool,
     missing_grace_seconds: int = 0,
-) -> None:
+    agent: str = "",
+) -> bool:
     """A warning that stays hidden while a scheduled job is fine, as in the Quickshell bar.
 
     `item` names the bar item and is the word on it: `<item>` when the last run
@@ -458,11 +481,17 @@ def status_warning(
     records each finished run in `status_path`; one that has never finished
     counts as stale only with `before_first_run`. Without it, a missing or
     unreadable record also shows `no <item>` once the Mac has been up for
-    `missing_grace_seconds`, and stays hidden at 0.
+    `missing_grace_seconds`, and stays hidden at 0. A job that is a launchd
+    `agent` of this user can be run again from the panel. Returns whether it is
+    running now.
     """
+    if action == "retry":
+        started = subprocess.run(["/bin/launchctl", "kickstart", "-p", agent], capture_output=True, text=True, check=False)
+        if started.returncode != 0:
+            raise panels.ActionFailed(started.stderr.strip())
     if action == "log":
         panels.detach(["ghostty", "-e", "/usr/bin/less", "+G", log_path])
-        return
+        return False
     try:
         status = json.loads(Path(status_path).read_text())
     except (OSError, ValueError):
@@ -489,11 +518,16 @@ def status_warning(
     label = f"{ICON_ALERT} {item}" if failed else f"{ICON_ALERT} no {item}"
     show(item, visible, f"label={label}", f"label.color={COLOR['muted']}")
     show(f"sep.{item}", visible)
-    if not visible:
-        return
+    running = bool(agent) and "\tstate = running" in subprocess.run(
+        ["/bin/launchctl", "print", agent], capture_output=True, text=True, check=False
+    ).stdout
     revision_suffix = f", {revision}" if revision else ""
     last_success = {"text": f"Last successful {item}: {ago(status.get('lastSuccessAt') or 0, now)}", "tone": "subdued"}
-    if failed:
+    if not visible:
+        heading = title
+        when = ""
+        lines = [last_success]
+    elif failed:
         heading = f"{title} failed"
         when = f"{ago(finished, now)}{revision_suffix}"
         lines = [{"text": status.get("error") or "No error was recorded"}, last_success]
@@ -505,36 +539,45 @@ def status_warning(
         heading = f"{title} has not reported"
         when = f"Booted {ago(booted, now)}"
         lines = [{"text": f"Skipped runs leave no record; their reason is in {log_path}"}]
+    rows = [{"id": "log", "icon": ICON_FILE, "title": f"Open the {item} log", "command": [item, "log"], "closes": True}]
+    if agent and not running:
+        rows.insert(0, {"id": "retry", "icon": ICON_REFRESH, "title": "Run it again", "command": [item, "retry"]})
     publish(
         item,
         {
             "title": heading,
-            "lines": [{"text": when, "tone": "muted"}, *lines],
-            "sections": [
-                {
-                    "rows": [
-                        {"id": "log", "icon": ICON_FILE, "title": f"Open the {item} log", "command": [item, "log"], "closes": True}
-                    ]
-                }
-            ],
+            "status": "Running now" if running else "",
+            "tone": "accent",
+            "lines": [{"text": when, "tone": "muted"}, *lines] if when else lines,
+            "sections": [{"rows": rows}],
         },
     )
+    return running
 
 
 def upgrade(action: str = "") -> None:
     """The agent runs every 30 minutes; a day without a finished run means it
     has stalled, as on Linux. Runs it skips write no record, so having none at
     all two hours after boot means it has not got through a single one."""
-    status_warning(
-        "upgrade",
-        action,
-        status_path=UPGRADE_STATUS,
-        log_path=UPGRADE_LOG,
-        title="macOS auto-upgrade",
-        stale_seconds=24 * 60 * 60,
-        before_first_run=False,
-        missing_grace_seconds=2 * 60 * 60,
-    )
+
+    def check(action: str) -> bool:
+        return status_warning(
+            "upgrade",
+            action,
+            status_path=UPGRADE_STATUS,
+            log_path=UPGRADE_LOG,
+            title="macOS auto-upgrade",
+            stale_seconds=24 * 60 * 60,
+            before_first_run=False,
+            missing_grace_seconds=2 * 60 * 60,
+            agent=UPGRADE_AGENT,
+        )
+
+    running = check(action)
+    # A retry stays until the run is over, so the open panel shows how it went.
+    while action == "retry" and running:
+        time.sleep(2)
+        running = check("")
 
 
 def backup(action: str = "") -> None:
@@ -568,7 +611,7 @@ WIDGETS = {
 }
 
 # Widgets whose panel commands panels.py carries out.
-PANEL_ACTIONS = {"herdr", "timers", "ai", "todos", "work"}
+PANEL_ACTIONS = {"herdr", "timers", "ai", "todos", "work", "clock"}
 
 
 def main() -> None:
@@ -576,14 +619,14 @@ def main() -> None:
         print(f"usage: widgets.py {{{'|'.join(WIDGETS)}}} [action ...]", file=sys.stderr)
         sys.exit(2)
     widget, *command = sys.argv[1:]
-    if command and widget in PANEL_ACTIONS:
-        try:
+    try:
+        if command and widget in PANEL_ACTIONS:
             if not panels.perform(widget, *command):
                 return
-        except panels.ActionFailed as error:
-            sys.exit(str(error))
-        command = []
-    WIDGETS[widget](*command)
+            command = []
+        WIDGETS[widget](*command)
+    except panels.ActionFailed as error:
+        sys.exit(str(error))
 
 
 if __name__ == "__main__":

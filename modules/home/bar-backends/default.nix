@@ -59,12 +59,12 @@ let
       --add-flags "$out/lib/work-tasks/work-tasks.py"
   '';
 
-  # Counts Tern's agents as {"working":n,"blocked":n,"idle":n}, or prints them
-  # one by one with --list, and prints nothing while Tern is not running;
-  # asking never starts it. The windows are
-  # asked first: only they know which agents wait for an answer, and they list
-  # those on other machines too. With every window closed that list is empty,
-  # while the session daemon still knows which of its own agents work.
+  # Lists Tern's agents for panels.py, and prints nothing while Tern is not
+  # running; asking never starts it. The windows are asked first: only they
+  # know which agents wait for an answer, and they list those on other machines
+  # too. With every window closed that list is empty, while the session daemon
+  # still knows which of its own agents work. The start of the last message is
+  # enough for a row in the panel.
   ternAgentsHelper = pkgs.writeShellApplication {
     name = "tern-agents";
     runtimeInputs = [ pkgs.jq ];
@@ -78,18 +78,62 @@ let
           | {pane, title, cwd, state: (if .working then "working" else "idle" end)}
         ]')" || exit 0
       fi
-      if [[ "''${1:-}" == --list ]]; then
-        jq --compact-output 'map({
-          window: (.window // ""), pane, title, cwd, state, alert: (.alert // false), host: (.host // 0)
-        })' <<<"$agents"
-        exit
-      fi
-      jq --compact-output '
-        def count($state): map(select(.state == $state)) | length;
-        {working: count("working"), blocked: count("waiting_input"), idle: count("idle")}
-      ' <<<"$agents"
+      jq --compact-output 'map({
+        window: (.window // ""), pane, title, cwd, state, alert: (.alert // false), host: (.host // 0),
+        message: ((.last_message // "")[0:800])
+      })' <<<"$agents"
     '';
   };
+
+  # The clock panel's events. Each platform's collector reads the calendar
+  # accounts that machine already has and leaves them in calendarFile.
+  calendarFile = "${config.xdg.cacheHome}/bar-backends/calendar.json";
+  calendarMonths = 6; # after this one
+  callLinkPattern = pkgs.writeText "call-link-pattern" ''
+    https://(?:teams\.microsoft\.com|teams\.live\.com|meet\.google\.com|[\w.-]+\.zoom\.us|[\w.-]+\.webex\.com)/[^\s<>"\\)]+
+  '';
+  calendarArguments = [
+    calendarFile
+    (toString calendarMonths)
+    "${callLinkPattern}"
+  ];
+  evolutionCalendar = pkgs.stdenv.mkDerivation {
+    name = "bar-calendar";
+    dontUnpack = true;
+    nativeBuildInputs = [
+      pkgs.gobject-introspection
+      pkgs.wrapGAppsNoGuiHook
+    ];
+    buildInputs = [
+      (pkgs.python3.withPackages (ps: [ ps.pygobject3 ]))
+      pkgs.evolution-data-server
+      pkgs.libical
+    ];
+    installPhase = ''
+      install -Dm755 ${./calendar-evolution.py} "$out/bin/bar-calendar"
+    '';
+    meta.mainProgram = "bar-calendar";
+  };
+  macosCalendarInfo = pkgs.writeText "bar-calendar-Info.plist" (
+    lib.generators.toPlist { escape = true; } {
+      CFBundleIdentifier = "com.tomkoreny.bar-calendar";
+      CFBundleName = "Bar Calendar";
+      CFBundleDisplayName = "Bar Calendar";
+      CFBundleExecutable = "bar-calendar";
+      CFBundlePackageType = "APPL";
+      CFBundleVersion = "1";
+      LSUIElement = true;
+      NSCalendarsFullAccessUsageDescription = "The menu bar's clock panel shows your upcoming events.";
+    }
+  );
+  macosCalendar = pkgs.runCommandCC "bar-calendar" { } ''
+    contents="$out/Applications/BarCalendar.app/Contents"
+    mkdir -p "$contents/MacOS"
+    cp ${macosCalendarInfo} "$contents/Info.plist"
+    $CC -fobjc-arc -O2 -Wall -framework Foundation -framework EventKit \
+      -sectcreate __TEXT __info_plist ${macosCalendarInfo} \
+      ${./calendar-macos.m} -o "$contents/MacOS/bar-calendar"
+  '';
 
   # Brings an app's window forward on Hyprland, or starts the app.
   showWindow = pkgs.writeShellApplication {
@@ -133,6 +177,8 @@ let
           "$XDG_RUNTIME_DIR/herdr-core/default.sock";
       tern = lib.optionalString config.tomkoreny.tern.enable (profileBin "tern");
       ternAgents = lib.optionalString config.tomkoreny.tern.enable (lib.getExe ternAgentsHelper);
+      calendar = calendarFile;
+      inherit calendarMonths;
       openUrl = [ (if isDarwin then "/usr/bin/open" else lib.getExe' pkgs.xdg-utils "xdg-open") ];
       showHerdrApp =
         if isDarwin then
@@ -209,7 +255,7 @@ in
     helpers = lib.mkOption {
       type = lib.types.attrsOf lib.types.package;
       readOnly = true;
-      description = "Helper executables (timer, notion, work, ternAgents, panels) for bar frontends to call";
+      description = "Helper executables (timer, notion, work, panels) for bar frontends to call";
     };
   };
 
@@ -229,7 +275,6 @@ in
       timer = timerHelper;
       notion = notionTodoHelper;
       work = workTaskHelper;
-      ternAgents = ternAgentsHelper;
       inherit panels;
     };
 
@@ -243,6 +288,37 @@ in
       format = "json";
       key = "token";
       mode = "0400";
+    };
+
+    launchd.agents.bar-calendar = lib.mkIf isDarwin {
+      enable = true;
+      config = {
+        ProgramArguments = [
+          "${macosCalendar}/Applications/BarCalendar.app/Contents/MacOS/bar-calendar"
+        ]
+        ++ calendarArguments;
+        KeepAlive = true;
+        RunAtLoad = true;
+        ProcessType = "Background";
+        StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/bar-calendar.log";
+      };
+    };
+    systemd.user = lib.mkIf (!isDarwin) {
+      services.bar-calendar = {
+        Unit.Description = "Collect Evolution's events for the bar";
+        Service = {
+          Type = "oneshot";
+          ExecStart = lib.escapeShellArgs ([ (lib.getExe evolutionCalendar) ] ++ calendarArguments);
+        };
+      };
+      timers.bar-calendar = {
+        Unit.Description = "Collect Evolution's events for the bar every 15 minutes";
+        Timer = {
+          OnStartupSec = "1min";
+          OnUnitInactiveSec = "15min";
+        };
+        Install.WantedBy = [ "timers.target" ];
+      };
     };
 
     home.packages = [

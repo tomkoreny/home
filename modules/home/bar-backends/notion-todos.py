@@ -29,6 +29,8 @@ CACHE_DIR = cache_home() / "quickshell-bar"
 CACHE_FILE = CACHE_DIR / "notion-todos.json"
 COMPLETED_FILE = state_home() / "quickshell-bar" / "notion-completed.json"
 VIEWS = ("widget", "mine", "unassigned", "all")
+# How far ahead the widget view looks, next to what is due by today.
+UPCOMING_DAYS = 7
 PRIORITY_NAMES = ("high", "medium", "low")
 WEEKDAYS = {
     "mon": 0,
@@ -370,13 +372,14 @@ def fetch_tasks(view: str = "widget") -> dict:
     token, database_id = secret()
     schema = discover_schema(token, database_id)
     today = local_date().isoformat()
+    horizon = (local_date() + timedelta(days=UPCOMING_DAYS)).isoformat()
     filters = [completion_filter(schema)]
     if view in {"widget", "mine"}:
         filters.append({"property": schema["assignee"], "people": {"contains": ASSIGNEE_ID}})
     elif view == "unassigned":
         filters.append({"property": schema["assignee"], "people": {"is_empty": True}})
     if view == "widget":
-        filters.append({"property": schema["due"], "date": {"on_or_before": today}})
+        filters.append({"property": schema["due"], "date": {"on_or_before": horizon}})
     query = {
         "filter": filters[0] if len(filters) == 1 else {"and": filters},
         "sorts": [{"property": schema["due"], "direction": "ascending"}],
@@ -408,15 +411,20 @@ def fetch_tasks(view: str = "widget") -> dict:
             continue
         if view == "unassigned" and not task["unassigned"]:
             continue
-        if view == "widget" and (not task["due"] or task["due"] > today):
+        if view == "widget" and (not task["due"] or task["due"] > horizon):
             continue
         tasks.append(task)
 
     tasks.sort(key=task_sort_key)
+    # Apart from `items`, which the bar counts and the desktop panel lists.
+    upcoming = [task for task in tasks if task["due"] > today] if view == "widget" else []
+    if upcoming:
+        tasks = [task for task in tasks if task["due"] <= today]
     result = {
         "view": view,
         "assigneeId": ASSIGNEE_ID,
         "items": tasks,
+        "upcoming": upcoming,
         "completedToday": completed_today(),
         "statusOptions": schema["statusOptions"],
         "priorityOptions": schema["priorityOptions"],
@@ -438,6 +446,7 @@ def cached_failure(error: Exception, view: str = "widget") -> dict:
         "view": view,
         "assigneeId": ASSIGNEE_ID,
         "items": (cached.get("items") or []) if matching_cache else [],
+        "upcoming": (cached.get("upcoming") or []) if matching_cache else [],
         "completedToday": (cached.get("completedToday") or []) if matching_cache else completed_today(),
         "statusOptions": (cached.get("statusOptions") or []) if matching_cache else [],
         "priorityOptions": (cached.get("priorityOptions") or []) if matching_cache else [],

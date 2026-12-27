@@ -13,6 +13,7 @@ PanelWindow {
     required property var backupStatusService
     required property var overlayController
     required property var panelController
+    required property var agentService
     required property var headsetPopupController
     required property var volumePopupController
     required property var timerService
@@ -47,6 +48,7 @@ PanelWindow {
             ai: aiHost,
             todos: todoHost,
             work: workIndicator,
+            clock: barClock,
             fallback: statusIsland
         };
         shellRoot.headsetAnchor = headsetBatteries;
@@ -164,12 +166,40 @@ PanelWindow {
                 width: herdrText.implicitWidth + 12
                 height: parent.height
 
+                // Lit for a moment when an agent has finished.
+                Rectangle {
+                    id: agentHighlight
+
+                    anchors.centerIn: parent
+                    width: parent.width
+                    height: 22
+                    radius: 6
+                    color: "@accent@"
+                    opacity: 0
+
+                    SequentialAnimation {
+                        id: agentFinished
+
+                        NumberAnimation { target: agentHighlight; property: "opacity"; to: 1; duration: 330; easing.type: Easing.InOutSine }
+                        PauseAnimation { duration: 5000 }
+                        NumberAnimation { target: agentHighlight; property: "opacity"; to: 0; duration: 330; easing.type: Easing.InOutSine }
+                    }
+
+                    Connections {
+                        target: agentService
+
+                        function onFinished(): void {
+                            agentFinished.restart();
+                        }
+                    }
+                }
+
                 Text {
                     id: herdrText
 
                     anchors.centerIn: parent
-                    text: shellRoot.agentsBlocked > 0 ? `π ${shellRoot.agentsWorking}  󰅖 ${shellRoot.agentsBlocked}` : `π ${shellRoot.agentsWorking}`
-                    color: shellRoot.agentsBlocked > 0 ? "@muted@" : shellRoot.agentsWorking > 0 ? "@accent@" : "@subdued@"
+                    text: agentService.counts === null ? "π –" : agentService.blocked > 0 ? `π ${agentService.working}  󰅖 ${agentService.blocked}` : `π ${agentService.working}`
+                    color: agentHighlight.opacity > 0.5 ? "#11111b" : agentService.blocked > 0 ? "@muted@" : agentService.working > 0 ? "@accent@" : "@subdued@"
                     font.family: "@fontFamily@"
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
@@ -185,7 +215,7 @@ PanelWindow {
                     HoverPopover {
                         anchorItem: herdrMouse
                         hovered: herdrMouse.containsMouse && !panelController.isOpen("herdr")
-                        text: shellRoot.agentsSummary
+                        text: agentService.summary
                         alignRight: true
                     }
                 }
@@ -476,12 +506,18 @@ PanelWindow {
                     id: clockMouse
                     anchors.fill: parent
                     hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: shellRoot.showSeconds = !shellRoot.showSeconds
+                    onClicked: mouse => {
+                        if (mouse.button === Qt.MiddleButton)
+                            shellRoot.showSeconds = !shellRoot.showSeconds;
+                        else
+                            panelController.toggle("clock", barClock);
+                    }
 
                     HoverPopover {
                         anchorItem: clockMouse
-                        hovered: clockMouse.containsMouse
+                        hovered: clockMouse.containsMouse && !panelController.isOpen("clock")
                         text: Qt.formatDateTime(clockService.date, "dddd, d MMMM yyyy")
                         alignRight: true
                     }

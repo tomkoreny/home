@@ -220,6 +220,7 @@ in
         // lib.optionalAttrs withBar {
           # Bar panels standing in for the Quickshell launcher/manager binds.
           "${mod}-h" = "exec-and-forget bar-panel toggle herdr";
+          "${mod}-k" = "exec-and-forget bar-panel toggle clock";
           "${mod}-t" = "exec-and-forget bar-panel toggle todos";
           "${mod}-shift-t" = "exec-and-forget bar-panel show todos";
         }

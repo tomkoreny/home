@@ -38,6 +38,7 @@ class TodoHelperTests(unittest.TestCase):
             self.page("mine", ["tom-user"], due=today.isoformat()),
             self.page("shared", ["tom-user", "terka-user"], due=today.isoformat()),
             self.page("future", ["tom-user"], due=(today + timedelta(days=1)).isoformat()),
+            self.page("later", ["tom-user"], due=(today + timedelta(days=8)).isoformat()),
             self.page("inbox", ["tom-user"], due=""),
             self.page("theirs", ["terka-user"], due=today.isoformat()),
             self.page("unassigned", [], due=today.isoformat()),
@@ -61,14 +62,15 @@ class TodoHelperTests(unittest.TestCase):
             all_tasks = notion_todos.fetch_tasks("all")
 
         self.assertEqual([item["id"] for item in widget["items"]], ["mine", "shared"])
+        self.assertEqual([item["id"] for item in widget["upcoming"]], ["future"])
         self.assertEqual(
             [item["id"] for item in mine["items"]],
-            ["mine", "shared", "future", "inbox"],
+            ["mine", "shared", "future", "later", "inbox"],
         )
         self.assertEqual([item["id"] for item in unassigned["items"]], ["unassigned"])
         self.assertEqual(
             [item["id"] for item in all_tasks["items"]],
-            ["mine", "shared", "theirs", "unassigned", "future", "inbox"],
+            ["mine", "shared", "theirs", "unassigned", "future", "later", "inbox"],
         )
         self.assertEqual(
             queries[0]["filter"],
@@ -78,7 +80,7 @@ class TodoHelperTests(unittest.TestCase):
                     {"property": "Assignee", "people": {"contains": "tom-user"}},
                     {
                         "property": "Due date",
-                        "date": {"on_or_before": today.isoformat()},
+                        "date": {"on_or_before": (today + timedelta(days=7)).isoformat()},
                     },
                 ],
             },

@@ -27,6 +27,8 @@ keybind decision:
 | Keys                    | Action                                              |
 | ----------------------- | --------------------------------------------------- |
 | `Super + B`             | Launch Helium browser                               |
+| `Super + H`             | Agents bar panel                                    |
+| `Super + K`             | Calendar bar panel                                  |
 | `Super + D`             | Proofread selection & rewrite with Czech diacritics |
 | `Super + Shift + V`     | Clipboard history (cliphist in the Quickshell launcher) |
 | `Super + Shift + M`     | Play a copied YouTube/Twitch link in mpv             |
@@ -164,6 +166,7 @@ turns it into Ctrl+Alt+Cmd, which leaves Shift for the "move" variants.
 | `Caps + C`               | Close window                                   |
 | `Caps + F` / `V` / `J`   | Fullscreen / float toggle / split orientation  |
 | `Caps + H` / `T` / `W`   | Agents / Notion tasks / work tasks bar panels  |
+| `Caps + K`               | Calendar bar panel                             |
 | `Caps + Shift + T`       | Capture a Notion task                          |
 | `Caps + L`               | Sleep the displays                             |
 

@@ -19,6 +19,8 @@ let
   clipboardLauncherCommand = "qs -c tom-bar ipc call launcher clipboard";
   todoManagerCommand = "qs -c tom-bar ipc call todos toggle";
   todoCaptureCommand = "qs -c tom-bar ipc call todos capture";
+  agentsPanelCommand = "qs -c tom-bar ipc call panel toggle herdr";
+  calendarPanelCommand = "qs -c tom-bar ipc call panel toggle clock";
   workManagerCommand = "qs -c tom-bar ipc call workTasks toggle";
   mpvAspectScript = pkgs.callPackage ./mpv-aspect.nix { };
   aspectTiling = pkgs.callPackage ./aspect-tiling.nix { };
@@ -30,6 +32,8 @@ let
         "@cameraLauncherCommand@"
         "@clipboardLauncherCommand@"
         "@aspectToggleSplit@"
+        "@agentsPanelCommand@"
+        "@calendarPanelCommand@"
         "@workManagerCommand@"
         "@workTasksEnabled@"
       ]
@@ -38,6 +42,8 @@ let
         cameraLauncherCommand
         clipboardLauncherCommand
         aspectToggleSplit
+        agentsPanelCommand
+        calendarPanelCommand
         workManagerCommand
         (if config.tomkoreny.bar-backends.workTasks.enable then "true" else "false")
       ]
@@ -324,6 +330,10 @@ in
           run ${hyprlandPackage}/bin/hyprctl eval ${lib.escapeShellArg ''hl.bind("SUPER + T", hl.dsp.exec_cmd("${todoManagerCommand}"))''}
           run ${hyprlandPackage}/bin/hyprctl eval ${lib.escapeShellArg ''hl.unbind("SUPER + SHIFT + T")''}
           run ${hyprlandPackage}/bin/hyprctl eval ${lib.escapeShellArg ''hl.bind("SUPER + SHIFT + T", hl.dsp.exec_cmd("${todoCaptureCommand}"))''}
+          run ${hyprlandPackage}/bin/hyprctl eval ${lib.escapeShellArg ''hl.unbind("SUPER + H")''}
+          run ${hyprlandPackage}/bin/hyprctl eval ${lib.escapeShellArg ''hl.bind("SUPER + H", hl.dsp.exec_cmd("${agentsPanelCommand}"))''}
+          run ${hyprlandPackage}/bin/hyprctl eval ${lib.escapeShellArg ''hl.unbind("SUPER + K")''}
+          run ${hyprlandPackage}/bin/hyprctl eval ${lib.escapeShellArg ''hl.bind("SUPER + K", hl.dsp.exec_cmd("${calendarPanelCommand}"))''}
           run ${hyprlandPackage}/bin/hyprctl eval ${lib.escapeShellArg ''hl.unbind("SUPER + W")''}
           ${lib.optionalString config.tomkoreny.bar-backends.workTasks.enable ''
             run ${hyprlandPackage}/bin/hyprctl eval ${lib.escapeShellArg ''hl.bind("SUPER + W", hl.dsp.exec_cmd("${workManagerCommand}"))''}

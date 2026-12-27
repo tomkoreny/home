@@ -34,6 +34,8 @@ Scope {
     property real bootedAt: 0
     property real now: Date.now() / 1000
     property bool notifiedFailure: false
+    // Started from the panel and still running.
+    readonly property bool retrying: starter.running
 
     readonly property bool known: finishedAt > 0
     readonly property bool failed: known && result !== "success"
@@ -67,7 +69,11 @@ Scope {
         let title = `${subject} has not reported`;
         let when = `Booted ${age(bootedAt)}`;
         let lines = [{ text: `No record in ${statusFile}` }];
-        if (failed) {
+        if (known && !needsAttention) {
+            title = subject;
+            when = "";
+            lines = [lastSuccess];
+        } else if (failed) {
             title = `${subject} failed`;
             when = `${age(finishedAt)}${revisionSuffix}`;
             lines = [{ text: error || "No error was recorded" }, lastSuccess];
@@ -78,11 +84,23 @@ Scope {
         }
         return {
             title: title,
-            lines: [{ text: when, tone: "muted" }].concat(lines),
+            status: retrying ? "Running now" : "",
+            tone: "accent",
+            lines: (when === "" ? [] : [{ text: when, tone: "muted" }]).concat(lines),
             sections: [{
-                rows: [{ id: "log", icon: "󰈙", title: `Open the ${label} log`, command: [label, "log"], closes: true }]
+                rows: (retrying ? [] : [
+                    { id: "retry", icon: "󰑐", title: "Run it again", command: [label, "retry"] }
+                ]).concat([
+                    { id: "log", icon: "󰈙", title: `Open the ${label} log`, command: [label, "log"], closes: true }
+                ])
             }]
         };
+    }
+
+    // Tom may start any unit without a password (security.sudo.extraRules in
+    // the host's configuration). This returns once the unit has finished.
+    function retry(): void {
+        starter.running = true;
     }
 
     function openLog(): void {
@@ -121,6 +139,12 @@ Scope {
         stdout: StdioCollector {
             onStreamFinished: root.update(this.text)
         }
+    }
+
+    Process {
+        id: starter
+        command: ["/run/wrappers/bin/sudo", "-n", "/run/current-system/sw/bin/systemctl", "start", root.unit]
+        onExited: reader.running = true
     }
 
     // When the machine booted, from the kernel's btime. Read once: it only
