@@ -1,9 +1,11 @@
 #!@bash@
 # SketchyBar layout mirroring the Quickshell bar: a transparent bar with a
 # front-app island on the left and a status island on the right. Every widget
-# is driven by widgets.py; this file only declares items, order and style.
+# is driven by widgets.py; this file only declares items, order and style. A
+# click opens the item's panel (bar-panel.m), not a SketchyBar popup.
 
 plugin=@plugin@
+panel=@panel@
 font="@font@"
 small_font="@smallFont@"
 sketchybar() { "@sketchybar@" "$@"; }
@@ -33,15 +35,7 @@ sketchybar --default \
   label.font="$font" \
   label.color=@text@ \
   label.padding_left=6 \
-  label.padding_right=6 \
-  popup.align=right \
-  popup.height=22 \
-  popup.background.color=@cardSurface@ \
-  popup.background.border_color=@border@ \
-  popup.background.border_width=1 \
-  popup.background.corner_radius=8 \
-  popup.background.padding_left=4 \
-  popup.background.padding_right=4
+  label.padding_right=6
 
 # Left island: AeroSpace workspaces as in WorkspaceStrip.qml (each monitor
 # shows its occupied or visible workspaces, the visible one highlighted),
@@ -121,16 +115,15 @@ sketchybar --add item battery right \
 
 add_separator clock
 sketchybar --add item clock right \
-  --set clock update_freq=10 script="$plugin clock" click_script="$plugin clock click" \
-  --subscribe clock mouse.exited.global
+  --set clock update_freq=10 script="$plugin clock" click_script="$panel toggle clock"
 
 add_separator work
 sketchybar --add item work right \
-  --set work drawing=off update_freq=300 script="$plugin work" click_script="$plugin work click"
+  --set work drawing=off update_freq=300 script="$plugin work" click_script="$panel toggle work"
 
 add_separator todos
 sketchybar --add item todos right \
-  --set todos update_freq=300 script="$plugin todos" click_script="$plugin todos click"
+  --set todos update_freq=300 script="$plugin todos" click_script="$panel toggle todos"
 
 add_separator ai
 # One slot per AI account; widgets.py fills them from `omp usage --json` and
@@ -149,7 +142,7 @@ ai_text() {
     label.align=left \
     label.padding_left=0 \
     label.padding_right=0 \
-    click_script="$plugin ai click"
+    click_script="$panel toggle ai"
 }
 for slot in 3 2 1 0; do
   # widgets.py gives both text items the 6pt gap to the separator; the
@@ -170,17 +163,17 @@ for slot in 3 2 1 0; do
     icon.background.image.drawing=on \
     icon.background.image.scale=0.5 \
     label.drawing=off \
-    click_script="$plugin ai click"
+    click_script="$panel toggle ai"
 done
 sketchybar --set ai.0 update_freq=300 script="$plugin ai"
 
 add_separator timers
 sketchybar --add item timers right \
-  --set timers update_freq=1 script="$plugin timers" click_script="$plugin timers click"
+  --set timers update_freq=1 script="$plugin timers" click_script="$panel toggle timers"
 
 add_separator herdr
 sketchybar --add item herdr right \
-  --set herdr update_freq=2 script="$plugin herdr" click_script="$plugin herdr click"
+  --set herdr update_freq=2 script="$plugin herdr" click_script="$panel toggle herdr"
 
 # Shown only when the macOS auto-upgrade failed, stalled or never reported,
 # like the NixOS upgrade warning at the left end of the Quickshell status
@@ -188,14 +181,14 @@ sketchybar --add item herdr right \
 add_separator upgrade
 sketchybar --set sep.upgrade drawing=off \
   --add item upgrade right \
-  --set upgrade drawing=off update_freq=60 script="$plugin upgrade" click_script="$plugin upgrade click"
+  --set upgrade drawing=off update_freq=60 script="$plugin upgrade" click_script="$panel toggle upgrade"
 
 # Shown only when this Mac's backup failed or none has succeeded for a week,
 # like the backup warning in the Quickshell status island.
 add_separator backup
 sketchybar --set sep.backup drawing=off \
   --add item backup right \
-  --set backup drawing=off update_freq=60 script="$plugin backup" click_script="$plugin backup click"
+  --set backup drawing=off update_freq=60 script="$plugin backup" click_script="$panel toggle backup"
 
 sketchybar --add bracket status battery sep.clock clock sep.work work sep.todos todos sep.ai \
   ai.3.top ai.3.bot ai.3 ai.2.top ai.2.bot ai.2 ai.1.top ai.1.bot ai.1 ai.0.top ai.0.bot ai.0 \

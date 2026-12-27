@@ -9,7 +9,9 @@
 # widgets.py feeds it from the shared bar backends (Notion todos, work tasks,
 # timers) plus herdr and omp, and the native menu bar is set to auto-hide so
 # the two do not overlap; it still slides in when the mouse touches the top
-# edge, so app menus and Control Center stay reachable.
+# edge, so app menus and Control Center stay reachable. Clicking an item opens
+# a panel drawn by bar-panel (bar-panel.m, panel.html) from what widgets.py
+# publishes.
 let
   cfg = config.tomkoreny.sketchybar;
   backends = config.tomkoreny.bar-backends;
@@ -24,12 +26,14 @@ let
     accent = common.stylix.accentWithAlpha "0x" "ff";
     accentSurface = common.stylix.accentWithAlpha "0x" "33";
     border = common.stylix.accentWithAlpha "0x" "66";
-    cardSurface = "0xf21e1e2e";
     muted = "0xfff38ba8";
     subdued = "0xffa6adc8";
     surface = "0xf2181825";
     text = "0xffcdd6f4";
   };
+
+  # 0xAARRGGBB -> #RRGGBB
+  cssColor = color: "#" + builtins.substring 4 6 color;
 
   # SketchyBar renders bitmap images only and cannot tint them, so rasterise
   # each provider SVG once per status colour, at 2x for the Retina bar (scaled
@@ -50,8 +54,7 @@ let
         + lib.concatMapStrings (
           tone:
           let
-            # 0xAARRGGBB -> #RRGGBB
-            hex = "#" + builtins.substring 4 6 theme.${tone};
+            hex = cssColor theme.${tone};
           in
           ''
             substitute ${providerLogoSources.anthropic} anthropic.svg --replace-fail currentColor "${hex}"
@@ -61,6 +64,25 @@ let
           ''
         ) logoTones
       );
+
+  panelDir = "${config.xdg.cacheHome}/sketchybar-bar/panels";
+
+  # Objective-C, as clang and the SDK are in every Mac's store already; the
+  # Swift toolchain would be another 4 GB there.
+  barPanel = pkgs.runCommandCC "bar-panel" { meta.mainProgram = "bar-panel"; } ''
+    mkdir -p "$out/bin"
+    $CC -fobjc-arc -O2 -Wall -framework Cocoa -framework WebKit ${./bar-panel.m} -o "$out/bin/bar-panel"
+  '';
+
+  panelPage = pkgs.replaceVars ./panel.html {
+    accent = cssColor theme.accent;
+    opaqueSurface = cssColor theme.surface;
+    field = "#313244";
+    muted = cssColor theme.muted;
+    subdued = cssColor theme.subdued;
+    text = cssColor theme.text;
+    inherit fontFamily;
+  };
 
   plugin = pkgs.writeTextFile {
     name = "sketchybar-widgets";
@@ -79,10 +101,12 @@ let
           "@herdrView@"
           "@hc@"
           "@herdrApp@"
+          "@tern@"
           "@ternAgents@"
           "@omp@"
           "@logoDir@"
           "@aerospace@"
+          "@panelDir@"
           "@upgradeStatus@"
           "@upgradeLog@"
           "@backupStatus@"
@@ -107,10 +131,12 @@ let
           # does not rebuild the plugin; empty when the app is not set up.
           (lib.optionalString config.tomkoreny.herdr-app.enable "${config.home.profileDirectory}/bin/hc")
           (lib.optionalString config.tomkoreny.herdr-app.enable "${config.home.profileDirectory}/bin/herdr-app")
+          (lib.optionalString config.tomkoreny.tern.enable "${config.home.profileDirectory}/bin/tern")
           (lib.optionalString config.tomkoreny.tern.enable (lib.getExe backends.helpers.ternAgents))
           (lib.getExe config.programs.omp.package)
           "${providerLogos}"
           (lib.optionalString config.tomkoreny.aerospace.enable (lib.getExe pkgs.aerospace))
+          panelDir
           common.darwinAutoUpgrade.statusFile
           common.darwinAutoUpgrade.log
           (lib.optionalString cfg.backupWarning common.darwinBackup.statusFile)
@@ -132,6 +158,7 @@ let
       bash = lib.getExe pkgs.bash;
       sketchybar = lib.getExe cfg.package;
       plugin = lib.getExe plugin;
+      panel = lib.getExe barPanel;
       # The SF Pro Display Nerd Font family lists only Regular and Bold faces
       # (`fc-list`); Semibold rendered thin in the bar, Bold reads clearly.
       font = "${fontFamily}:Bold:12.0";
@@ -140,12 +167,21 @@ let
         accent
         accentSurface
         border
-        cardSurface
         surface
         text
         ;
     };
   };
+
+  # The plugin spawns herdr-view (Ghostty from Homebrew) and `open`; launchd
+  # agents do not inherit the login shell PATH.
+  agentPath = lib.concatStringsSep ":" [
+    "${config.home.profileDirectory}/bin"
+    "/run/current-system/sw/bin"
+    "/opt/homebrew/bin"
+    "/usr/bin"
+    "/bin"
+  ];
 in
 {
   options.tomkoreny.sketchybar = {
@@ -169,6 +205,7 @@ in
     home.packages = [
       cfg.package
       plugin
+      barPanel
     ];
 
     xdg.configFile."sketchybar/sketchybarrc" = {
@@ -184,19 +221,30 @@ in
           "--config"
           "${sketchybarrc}"
         ];
-        # The plugin spawns herdr-view (Ghostty from Homebrew) and `open`;
-        # launchd agents do not inherit the login shell PATH.
-        EnvironmentVariables.PATH = lib.concatStringsSep ":" [
-          "${config.home.profileDirectory}/bin"
-          "/run/current-system/sw/bin"
-          "/opt/homebrew/bin"
-          "/usr/bin"
-          "/bin"
-        ];
+        EnvironmentVariables.PATH = agentPath;
         KeepAlive = true;
         RunAtLoad = true;
         ProcessType = "Interactive";
         StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/sketchybar.log";
+      };
+    };
+
+    launchd.agents.bar-panel = {
+      enable = true;
+      config = {
+        ProgramArguments = [
+          (lib.getExe barPanel)
+          "serve"
+          "${panelPage}"
+          (lib.getExe plugin)
+          (lib.getExe cfg.package)
+          panelDir
+        ];
+        EnvironmentVariables.PATH = agentPath;
+        KeepAlive = true;
+        RunAtLoad = true;
+        ProcessType = "Interactive";
+        StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/bar-panel.log";
       };
     };
 

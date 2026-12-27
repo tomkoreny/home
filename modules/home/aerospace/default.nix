@@ -217,13 +217,13 @@ in
           "${mod}-shift-s" = [ "move-node-to-workspace S" ] ++ notifyBar;
         }
         // lib.optionalAttrs withBar {
-          # Bar popups standing in for the Quickshell launcher/manager binds.
-          "${mod}-h" = "exec-and-forget sketchybar-widgets herdr click";
-          "${mod}-t" = "exec-and-forget sketchybar-widgets todos click";
-          "${mod}-shift-t" = "exec-and-forget sketchybar-widgets todos new";
+          # Bar panels standing in for the Quickshell launcher/manager binds.
+          "${mod}-h" = "exec-and-forget bar-panel toggle herdr";
+          "${mod}-t" = "exec-and-forget bar-panel toggle todos";
+          "${mod}-shift-t" = "exec-and-forget bar-panel show todos";
         }
         // lib.optionalAttrs (withBar && config.tomkoreny.bar-backends.workTasks.enable) {
-          "${mod}-w" = "exec-and-forget sketchybar-widgets work click";
+          "${mod}-w" = "exec-and-forget bar-panel toggle work";
         }
         // lib.listToAttrs (
           lib.concatMap (name: [

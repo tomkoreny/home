@@ -163,7 +163,7 @@ turns it into Ctrl+Alt+Cmd, which leaves Shift for the "move" variants.
 | `Caps + Q` / `B` / `E`   | New Ghostty window / Helium window / Finder    |
 | `Caps + C`               | Close window                                   |
 | `Caps + F` / `V` / `J`   | Fullscreen / float toggle / split orientation  |
-| `Caps + H` / `T` / `W`   | Herdr / Notion tasks / work tasks bar popups   |
+| `Caps + H` / `T` / `W`   | Agents / Notion tasks / work tasks bar panels  |
 | `Caps + Shift + T`       | Capture a Notion task                          |
 | `Caps + L`               | Sleep the displays                             |
 

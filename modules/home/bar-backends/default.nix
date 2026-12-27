@@ -55,8 +55,9 @@ let
       --add-flags "$out/lib/work-tasks/work-tasks.py"
   '';
 
-  # Counts Tern's agents as {"working":n,"blocked":n,"idle":n} and prints
-  # nothing while Tern is not running; asking never starts it. The windows are
+  # Counts Tern's agents as {"working":n,"blocked":n,"idle":n}, or prints them
+  # one by one with --list, and prints nothing while Tern is not running;
+  # asking never starts it. The windows are
   # asked first: only they know which agents wait for an answer, and they list
   # those on other machines too. With every window closed that list is empty,
   # while the session daemon still knows which of its own agents work.
@@ -70,8 +71,14 @@ let
         agents="$("$tern" inspect --json 2>/dev/null | jq '[
           .panes[]
           | select(.omp_session_file != null and .exited == null)
-          | {state: (if .working then "working" else "idle" end)}
+          | {pane, title, cwd, state: (if .working then "working" else "idle" end)}
         ]')" || exit 0
+      fi
+      if [[ "''${1:-}" == --list ]]; then
+        jq --compact-output 'map({
+          window: (.window // ""), pane, title, cwd, state, alert: (.alert // false), host: (.host // 0)
+        })' <<<"$agents"
+        exit
       fi
       jq --compact-output '
         def count($state): map(select(.state == $state)) | length;

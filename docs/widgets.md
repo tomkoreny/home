@@ -494,18 +494,32 @@ auto-upgrade warning, herdr, timers, AI usage (one slot per account: the
 provider logo, tinted by the lowest limit, beside the same windows as the
 Linux bar, one 9 pt line each), Notion tasks, work tasks, clock, and battery.
 Every item runs
-`sketchybar-widgets <widget>`
-(`widgets.py`) on its schedule; a click toggles the item's popup:
+`sketchybar-widgets <widget>` (`widgets.py`) on its schedule. A click opens the
+item's panel under it; a second click, a click elsewhere, or `Escape` closes it:
 
-| Item | Popup rows | Row actions |
+| Panel | Shows | Actions |
 | --- | --- | --- |
-| upgrade | shown only when the last auto-upgrade run failed (`upgrade`), or none has finished for 24 hours or no status record exists two hours after boot (`no upgrade`): age and revision, first error line, last success, `Open the upgrade log`; without a record, a pointer to the log instead | opens `~/Library/Logs/auto-upgrade.log` in `less` in Ghostty |
-| backup | shown only when the last backup run failed or left files out (`backup`) or none has finished for a week, or yet (`no backup`): age, first error line, last success, `Open the backup log` | opens `/var/log/mac-backup.log` in `less` in Ghostty |
-| herdr | the count covers the Herdr TUI, the Herdr app, and Tern; one row per TUI pane (workspace, agent, status, title) and per Herdr app terminal (machine, space and tab, program, status), and one summary row for Tern | a pane opens with `herdr-view` in Ghostty; an app terminal is shown in the Herdr app, which comes forward |
-| timers | `New timer…` (native text dialog, `20m pasta`), then each timer with its remaining time | click pauses or resumes, right-click cancels |
-| AI usage | update age, account, every limit with reset time, `Refresh usage` | refresh runs `omp usage invalidate` |
-| Notion tasks | counts header, `New task…` (same capture tokens as Linux), then today's and overdue tasks | click completes, right-click opens in Notion |
-| work tasks | provider header, then actionable tasks with their status | click opens the issue |
+| upgrade | the item appears only when the last auto-upgrade run failed (`upgrade`), or none has finished for 24 hours or no status record exists two hours after boot (`no upgrade`): age and revision, first error line, last success; without a record, a pointer to the log instead | opens `~/Library/Logs/auto-upgrade.log` in `less` in Ghostty |
+| backup | the item appears only when the last backup run failed or left files out (`backup`) or none has finished for a week, or yet (`no backup`): age, first error line, last success | opens `/var/log/mac-backup.log` in `less` in Ghostty |
+| herdr | agents of the Herdr TUI, the Herdr app, and Tern in one list: waiting for you, working, finished but not seen yet, idle. Terminals without an agent are listed only while a search matches them | click or `Enter` opens it where it runs: a TUI pane with `herdr-view` in Ghostty, the others in their app, which comes forward |
+| timers | each timer with its remaining time | the field (`20m pasta`) or a preset adds one; buttons pause, resume, and cancel |
+| AI usage | every limit of every account with what is left and when it resets | refresh runs `omp usage invalidate` |
+| Notion tasks | overdue tasks, today's, and those completed today from this Mac | the field adds a task (same capture tokens as Linux); the checkbox completes or reopens; the title opens Notion |
+| work tasks | actionable tasks with their status | the title opens the issue; refresh |
+| clock | the full date | |
+
+The search in the agents panel ignores case and diacritics. `Down` and `Up`, or
+`Ctrl + N` and `Ctrl + P`, move through the rows and `Enter` opens the
+highlighted one.
+
+SketchyBar's own popups only hold rows of text, so the panels are a separate
+process: the launchd agent `org.nix-community.home.bar-panel` (`bar-panel.m`)
+keeps one hidden window with `panel.html` in it and shows it under the clicked
+item without taking focus from the front app. Each `sketchybar-widgets` run
+leaves the content of its panel in `~/.cache/sketchybar-bar/panels/<widget>.json`,
+so a panel opens at once with the last known content and then refreshes. The
+comment above the script in `panel.html` lists the fields. `bar-panel toggle
+<widget>` opens one from a key or a shell.
 
 Timer expiry, newly assigned work issues, and the first failure of an
 auto-upgrade streak use macOS notifications through `osascript`. The upgrade
@@ -519,7 +533,7 @@ recorded: no checkout, a checkout with local changes, or no route to GitHub
 after about two minutes of retrying, which is what a wake from sleep looks like
 before the network is back. A checkout left dirty or a Mac kept offline
 therefore shows up as `no upgrade` after a day, or two hours after boot when
-no record has ever been written; that popup points at the log, where skipped
+no record has ever been written; that panel points at the log, where skipped
 runs leave their reason. The agent is scheduled at minutes
 0 and 30 of each hour with `StartCalendarInterval`. On this macOS 27 host,
 `StartInterval` agents stayed at `pended nondemand spawn = interval` without
@@ -539,7 +553,8 @@ at login, so the `applyMenuBarHiding` activation step applies them live: it
 posts `AppleInterfaceMenuBarHidingChangedNotification` and calls SkyLight's
 `SLSSetMenuBarUseBlurredAppearance`. The native menu bar, Control Center, and
 app menus slide in when the mouse touches the top edge. The launchd agent
-`org.nix-community.home.sketchybar` logs to `~/Library/Logs/sketchybar.log`;
+`org.nix-community.home.sketchybar` logs to `~/Library/Logs/sketchybar.log`
+and the panels' to `~/Library/Logs/bar-panel.log`;
 `sketchybar --reload` re-runs the installed `~/.config/sketchybar/sketchybarrc`.
 
 ## Configuration
@@ -637,6 +652,8 @@ does not prove QML interaction, monitor placement, focus, or compositor input.
 | `modules/home/quickshell-bar/NotificationCard.qml` | Shared banner/history card presentation and actions. |
 | `modules/home/quickshell-osd/default.nix` | OSD options, `desktop-osd`, and `quickshell-osd.service`. |
 | `modules/home/quickshell-osd/shell.qml` | Volume, brightness, media, and session overlays plus `tom-osd` IPC. |
-| `modules/home/sketchybar/default.nix` | macOS `tomkoreny.sketchybar` module: plugin substitutions, rasterised provider logos, launchd agent, menu bar auto-hide. |
-| `modules/home/sketchybar/sketchybarrc` | SketchyBar layout: islands, item order, separators, fonts, popup style. |
-| `modules/home/sketchybar/widgets.py` | All macOS widgets: data fetch, labels, popup rows, row actions, notifications. |
+| `modules/home/sketchybar/default.nix` | macOS `tomkoreny.sketchybar` module: plugin substitutions, rasterised provider logos, the panel program, launchd agents, menu bar auto-hide. |
+| `modules/home/sketchybar/sketchybarrc` | SketchyBar layout: islands, item order, separators, fonts. |
+| `modules/home/sketchybar/widgets.py` | All macOS widgets: data fetch, labels, panel contents, panel actions, notifications. |
+| `modules/home/sketchybar/bar-panel.m` | The panels' window: placement under the bar item, dismissal, running panel actions. |
+| `modules/home/sketchybar/panel.html` | The panels' look and keyboard behaviour, drawn from what `widgets.py` publishes. |

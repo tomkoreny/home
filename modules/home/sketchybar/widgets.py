@@ -5,21 +5,22 @@ One script serves every widget so the bar items stay thin: SketchyBar runs
 `widgets.py <widget>` on each item's schedule (routine, click, subscribed
 event) and this script shells out to the same backends the Quickshell bar uses
 on Linux (`notion-todos`, `work-tasks`, `quickshell-timer`, `tern-agents`,
-`herdr`, `omp`) and pushes the result back with `sketchybar --set`. Popup rows
-are rebuilt from the data while their popup is open, and row clicks come back
-here as `widgets.py <widget> row ...`.
+`herdr`, `omp`) and pushes the result back with `sketchybar --set`. Each run
+also publishes what the widget's panel shows (see `publish`); bar-panel draws
+it under the item and sends its actions back as `widgets.py <widget> <action>
+...`.
 """
 
 import json
 import math
 import os
 import re
-import shlex
 import socket
 import subprocess
 import sys
 import time
-from datetime import datetime
+import unicodedata
+from datetime import date, datetime
 from pathlib import Path
 
 SKETCHYBAR = "@sketchybar@"
@@ -31,7 +32,8 @@ HERDR = "@herdr@"
 HERDR_VIEW = "@herdrView@"
 HC = "@hc@"  # empty when the Herdr app is disabled
 HERDR_APP = "@herdrApp@"
-TERN_AGENTS = "@ternAgents@"  # empty when Tern is disabled
+TERN = "@tern@"  # empty when Tern is disabled
+TERN_AGENTS = "@ternAgents@"
 OMP = "@omp@"
 # <provider>-<tone>.png for every provider id and COLOR key: SketchyBar cannot
 # tint images, so the logos are pre-rendered in each status colour.
@@ -44,6 +46,8 @@ UPGRADE_LOG = "@upgradeLog@"
 # this Mac has no backup to warn about.
 BACKUP_STATUS = "@backupStatus@"
 BACKUP_LOG = "@backupLog@"
+# bar-panel reads the panels' content from here.
+PANEL_DIR = Path("@panelDir@")
 COLOR = {
     "accent": "@accent@",
     "accentSurface": "@accentSurface@",
@@ -65,16 +69,15 @@ ICON_TIMER = "\U000f051b"
 ICON_BRIEFCASE = "\uf0b1"
 ICON_CLOCK = "\U000f0954"
 ICON_CALENDAR = "\U000f00ed"
-ICON_PLUS = "\U000f0415"
 ICON_PAUSE = "\U000f03e4"
 ICON_PLAY = "\U000f040a"
-ICON_REFRESH = "\U000f0450"
+ICON_CONSOLE = "\U000f018d"
+ICON_FILE = "\U000f0219"
 ICON_BATTERY = ["\U000f008e"] + [chr(0xF007A + step) for step in range(9)] + ["\U000f0079"]
 ICON_BATTERY_CHARGING = "\U000f0084"
 ICON_ALERT = "\U000f0026"
 
 CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "sketchybar-bar"
-SELF = [sys.executable, os.path.abspath(__file__)]
 
 
 # --- sketchybar plumbing -----------------------------------------------------
@@ -92,64 +95,27 @@ def query(name: str) -> dict:
         return {}
 
 
-def popup_open(name: str) -> bool:
-    return query(name).get("popup", {}).get("drawing") == "on"
+class ActionFailed(Exception):
+    """An action from a panel failed; the panel shows the message."""
 
 
-def row_command(widget: str, *args: str) -> str:
-    return " ".join(shlex.quote(part) for part in [*SELF, widget, *args])
+def publish(widget: str, model: dict) -> None:
+    """Leave the content of `widget`'s panel where bar-panel reads it.
 
-
-def rebuild_popup(owner: str, rows: list[dict]) -> None:
-    """Show `rows` in the popup of `owner` in one sketchybar call.
-
-    Each row is {"label", "color"?, "icon"?, "click"?}; rows without a click
-    command are inert headers. Rows are updated in place and surplus ones
-    hidden, never removed: removing a popup's last item closes its window,
-    and on SketchyBar 2.24 the window that comes back after re-adding rows
-    stays below other windows (measured), so an open popup vanished on the
-    first periodic refresh.
+    panel.html lists the fields of a model. An open panel redraws when its
+    file changes, so an unchanged model is not written again.
     """
-    existing = set(query(owner).get("popup", {}).get("items") or [])
-    args = []
-    for index, row in enumerate(rows):
-        name = f"{owner}.row.{index}"
-        if name not in existing:
-            args += ["--add", "item", name, f"popup.{owner}"]
-        args += [
-            "--set",
-            name,
-            "drawing=on",
-            f"label={row['label']}",
-            f"label.color={row.get('color', COLOR['text'])}",
-            f"icon={row.get('icon', '')}",
-            f"icon.color={row.get('color', COLOR['text'])}",
-            f"click_script={row.get('click', '')}",
-        ]
-    for name in existing:
-        suffix = name.removeprefix(f"{owner}.row.")
-        if suffix.isdigit() and int(suffix) >= len(rows):
-            args += ["--set", name, "drawing=off"]
-    sketchybar(*args)
-    mark_popup_change()
-
-
-# Creating or resizing a popup window makes SketchyBar fire a burst of
-# mouse.exited.global/entered.global events (measured: seven within 55ms, with
-# the pointer nowhere near the bar). Exits inside this window are ignored so a
-# popup opened from the keyboard is not closed by its own appearance.
-POPUP_SETTLE_SECONDS = 1.0
-
-
-def mark_popup_change() -> None:
-    cache_path("popup-changed").touch()
-
-
-def popup_settling() -> bool:
+    text = json.dumps(model, ensure_ascii=False, separators=(",", ":"))
+    path = PANEL_DIR / f"{widget}.json"
     try:
-        return time.time() - cache_path("popup-changed").stat().st_mtime < POPUP_SETTLE_SECONDS
+        if path.read_text() == text:
+            return
     except FileNotFoundError:
-        return False
+        PANEL_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # The schedule and a panel's action can publish the same widget at once.
+    unfinished = PANEL_DIR / f".{widget}.{os.getpid()}"
+    unfinished.write_text(text)
+    unfinished.replace(path)
 
 
 def notify(title: str, body: str, sound: bool = False) -> None:
@@ -161,16 +127,6 @@ def notify(title: str, body: str, sound: bool = False) -> None:
 
 def applescript(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
-def ask(title: str, prompt: str) -> str:
-    """Text input through a native dialog; empty when cancelled."""
-    script = (
-        f"text returned of (display dialog {applescript(prompt)} default answer \"\""
-        f" with title {applescript(title)} buttons {{\"Cancel\", \"OK\"}} default button \"OK\")"
-    )
-    result = subprocess.run(["/usr/bin/osascript", "-e", script], capture_output=True, text=True, check=False)
-    return result.stdout.strip() if result.returncode == 0 else ""
 
 
 def run_json(command: list[str], timeout: int = 45) -> dict | None:
@@ -186,6 +142,17 @@ def run_json(command: list[str], timeout: int = 45) -> dict | None:
         return json.loads(result.stdout)
     except json.JSONDecodeError:
         return None
+
+
+def act(command: list[str], timeout: int = 45) -> dict:
+    """Run a backend command for a panel; its error message goes to the panel."""
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ActionFailed(str(error)) from error
+    if result.returncode != 0:
+        raise ActionFailed(result.stderr.strip())
+    return json.loads(result.stdout)
 
 
 def detach(command: list[str]) -> None:
@@ -236,15 +203,6 @@ def format_remaining(milliseconds: int) -> str:
 
 def show(name: str, visible: bool, *settings: str) -> None:
     sketchybar("--set", name, f"drawing={'on' if visible else 'off'}", *settings)
-
-
-def toggle_popup(name: str) -> bool:
-    opened = not popup_open(name)
-    sketchybar("--set", "/.*/", "popup.drawing=off")
-    if opened:
-        sketchybar("--set", name, "popup.drawing=on")
-        mark_popup_change()
-    return opened
 
 
 # --- AeroSpace workspace strip -----------------------------------------------
@@ -301,8 +259,7 @@ def spaces(args: list[str]) -> None:
              if line[0] != "floating" and not line[0].startswith("macos_native")]
     single = len(tiled) == 1
     # Only touch the bar and islands when the mode flips: these handlers run
-    # on every focus change, and a `--bar` update is suspected (not isolated)
-    # of closing open popups.
+    # on every focus change.
     current = int(str(query("bar").get("color", "0x0")), 16)
     if (current == 0xFF000000) == single:
         sketchybar(*commands)
@@ -344,11 +301,8 @@ def front_app(args: list[str]) -> None:
 
 def clock(args: list[str]) -> None:
     now = datetime.now()
-    if args[:1] == ["click"]:
-        toggle_popup("clock")
     sketchybar("--set", "clock", f"label={ICON_CLOCK} {now:%H:%M}  {ICON_CALENDAR} {now:%a %-d %b}")
-    if popup_open("clock"):
-        rebuild_popup("clock", [{"label": f"{now:%A, %-d %B %Y}"}])
+    publish("clock", {"title": f"{now:%A, %-d %B %Y}"})
 
 
 def battery(args: list[str]) -> None:
@@ -394,159 +348,160 @@ def app_terminals() -> list[dict] | None:
     return None if payload is None else payload.get("terminals") or []
 
 
-def tern_agents() -> tuple[int, int, int] | None:
-    """(working, blocked, idle) among Tern's agents, or None while it is not running."""
-    counts = run_json([TERN_AGENTS], timeout=10) if TERN_AGENTS else None
-    return None if counts is None else (counts["working"], counts["blocked"], counts["idle"])
-
-
-def tally(statuses: list, blocked: tuple[str, ...]) -> tuple[int, int, int]:
-    """(working, blocked, idle) among agent statuses."""
-    return (
-        sum(1 for status in statuses if status == "working"),
-        sum(1 for status in statuses if status in blocked),
-        sum(1 for status in statuses if status in ("idle", "done")),
-    )
-
-
-def agent_summary(label: str, working: int, blocked: int, idle: int) -> str:
-    parts = [f"{count} {word}" for count, word in ((working, "working"), (blocked, "blocked"), (idle, "idle")) if count]
-    return f"{label} · " + (" · ".join(parts) if parts else "no agents")
+def tern_agents() -> list[dict] | None:
+    """Tern's agents, or None while it is not running."""
+    return run_json([TERN_AGENTS, "--list"], timeout=10) if TERN_AGENTS else None
 
 
 OPEN_HERDR_APP = ["/usr/bin/open", "-b", "dev.herdr.app"]
+OPEN_TERN = ["/usr/bin/open", "-b", "so.stencil.tern"]
 
 
-def show_in_app(terminal: str) -> bool:
-    """Bring the Herdr app forward and show one of its agents.
+def show_in_app(open_app: list[str], focus: list[str]) -> None:
+    """Bring an app forward and show one of its agents.
 
-    The app comes first: with its window closed nothing answers `herdr-app do`,
-    and the agent asked for would be lost. A window that has just opened
+    The app comes first: with its window closed nothing answers `focus`, and
+    the agent asked for would be lost. A Herdr window that has just opened
     refuses for about a second more, until it has loaded the terminals
     (measured from a cold start: no window at 0 s, "no running terminal" at
     0.6 s, shown at 1.3 s), so the request is repeated until it is taken.
     """
-    subprocess.run(OPEN_HERDR_APP, check=False)
+    subprocess.run(open_app, check=False)
     deadline = time.monotonic() + 10
     while True:
         try:
-            shown = subprocess.run(
-                [HERDR_APP, "do", "agent.focus", "--terminal", terminal], capture_output=True, timeout=10, check=False
-            ).returncode == 0
+            shown = subprocess.run(focus, capture_output=True, timeout=10, check=False).returncode == 0
         except (OSError, subprocess.TimeoutExpired):
             shown = False
         if shown or time.monotonic() >= deadline:
-            return shown
+            return
         time.sleep(0.3)
 
 
+# The panel's sections, most urgent first: (state, heading, tone).
+AGENT_SECTIONS = (
+    ("blocked", "Waiting for you", "muted"),
+    ("working", "Working", "accent"),
+    ("unread", "Finished, not seen yet", "text"),
+    ("idle", "Idle", "subdued"),
+    ("terminal", "Terminals", "subdued"),
+)
+# What each program calls those states. A Herdr terminal that reports an error
+# waits for the user as a blocked one does; "done" is Herdr's word for a
+# finished agent nobody has looked at.
+AGENT_STATES = {
+    "blocked": "blocked",
+    "error": "blocked",
+    "waiting_input": "blocked",
+    "working": "working",
+    "done": "unread",
+    "idle": "idle",
+}
+
+
+def short_path(path: str) -> str:
+    """A path with this or another machine's home folder as ~."""
+    return re.sub(r"^/(?:Users|home)/[^/]+", "~", path)
+
+
+def agent_row(state: str, title: str, path: str, place: str, command: list[str]) -> dict:
+    # Tern's titles start with the icon the agent picked for its thread.
+    icon = "π"
+    if title and unicodedata.category(title[0]) == "Co":
+        icon, title = title[0], title[1:].strip()
+    row = {
+        "id": " ".join(command),
+        "icon": ICON_CONSOLE if state == "terminal" else icon,
+        "title": title,
+        "detail": short_path(path),
+        "meta": place,
+        "command": command,
+        "closes": True,
+    }
+    if state == "terminal":
+        row["hidden"] = True
+    return row
+
+
 def herdr(args: list[str]) -> None:
-    if args[:1] == ["row"]:
+    if args[:1] == ["pane"]:
         detach([HERDR_VIEW, args[1]])
-        sketchybar("--set", "herdr", "popup.drawing=off")
         return
-    if args[:1] == ["app-row"]:
-        sketchybar("--set", "herdr", "popup.drawing=off")
-        show_in_app(args[1])
+    if args[:1] == ["terminal"]:
+        show_in_app(OPEN_HERDR_APP, [HERDR_APP, "do", "agent.focus", "--terminal", args[1]])
         return
-    opened = toggle_popup("herdr") if args[:1] == ["click"] else popup_open("herdr")
+    if args[:1] == ["tern"]:
+        show_in_app(OPEN_TERN, [TERN, "focus", "--window", args[1], args[2]])
+        return
 
     payload = run_json([HERDR, "api", "snapshot"], timeout=10)
-    snapshot = (payload or {}).get("result", {}).get("snapshot") if payload else None
-    if not isinstance(snapshot, dict):
-        snapshot = None
+    snapshot = (payload or {}).get("result", {}).get("snapshot")
     terminals = app_terminals()
     tern = tern_agents()
     if snapshot is None and terminals is None and tern is None:
         sketchybar("--set", "herdr", "label=π –", f"label.color={COLOR['subdued']}")
-        if opened:
-            rebuild_popup("herdr", [{"label": "Herdr · unavailable", "color": COLOR["subdued"]}])
+        publish("herdr", {"title": "Agents", "empty": "Neither Herdr nor Tern is running"})
         return
 
-    tui = tally([agent.get("agent_status") for agent in (snapshot or {}).get("agents") or []], ("blocked",))
-    # A terminal is an agent once its program reports a status. One that
-    # reports an error waits for the user as a blocked one does.
-    app = tally([terminal.get("status") for terminal in terminals or []], ("blocked", "error"))
-    working, blocked, _ = map(sum, zip(tui, app, tern or (0, 0, 0)))
+    agents = []  # (state, row)
+    for pane in (snapshot or {}).get("panes") or []:
+        pane_id = pane.get("pane_id", "")
+        state = AGENT_STATES.get(pane.get("agent_status"), "terminal")
+        title = pane.get("terminal_title_stripped") or pane.get("terminal_title") or pane.get("agent") or pane_id
+        agents.append((state, agent_row(state, title, pane.get("cwd") or "", "Herdr", ["herdr", "pane", pane_id])))
+    for terminal in terminals or []:
+        address = terminal.get("address", "")
+        # A terminal is an agent once its program reports a status.
+        state = AGENT_STATES.get(terminal.get("status"), "terminal")
+        title = terminal.get("name") or terminal.get("where") or address
+        # A terminal on another machine is addressed as machine/t7.
+        place = " on ".join(filter(None, ["Herdr app", address.rpartition("/")[0]]))
+        agents.append((state, agent_row(state, title, terminal.get("cwd") or "", place, ["herdr", "terminal", address])))
+    for agent in tern or []:
+        state = AGENT_STATES.get(agent["state"], "idle")
+        if state == "idle" and agent["alert"]:
+            state = "unread"
+        place = "Tern, remote" if agent["host"] else "Tern"
+        command = ["herdr", "tern", agent["window"], str(agent["pane"])]
+        agents.append((state, agent_row(state, agent["title"], agent["cwd"], place, command)))
+
+    count = {state: sum(1 for found, _ in agents if found == state) for state, _, _ in AGENT_SECTIONS}
+    working, blocked = count["working"], count["blocked"]
     label = f"π {working}  {ICON_CLOSE} {blocked}" if blocked else f"π {working}"
     color = COLOR["muted"] if blocked else COLOR["accent"] if working else COLOR["subdued"]
     sketchybar("--set", "herdr", f"label={label}", f"label.color={color}")
 
-    if not opened:
-        return
-    status_colors = {"working": COLOR["accent"], "blocked": COLOR["muted"], "error": COLOR["muted"]}
-    rows = []
-    if snapshot is not None:
-        rows.append({"label": agent_summary("Herdr", *tui), "color": COLOR["subdued"]})
-        workspaces = {ws.get("workspace_id"): ws.get("label") for ws in snapshot.get("workspaces") or []}
-        for pane in snapshot.get("panes") or []:
-            pane_id = pane.get("pane_id", "")
-            title = pane.get("terminal_title_stripped") or pane.get("terminal_title") or pane_id
-            workspace = workspaces.get(pane.get("workspace_id")) or pane.get("workspace_id", "")
-            status = pane.get("agent_status") or "terminal"
-            agent = pane.get("agent") or "terminal"
-            rows.append(
-                {
-                    "label": f"{workspace} · {agent} · {status}   {title[:60]}",
-                    "color": status_colors.get(status, COLOR["text"]),
-                    "click": row_command("herdr", "row", pane_id),
-                }
-            )
-    if terminals is not None:
-        rows.append({"label": agent_summary("Herdr app", *app), "color": COLOR["subdued"]})
-        for terminal in terminals:
-            address = terminal.get("address", "")
-            # A terminal on another machine is addressed as machine/t7.
-            machine = address.rpartition("/")[0]
-            place = terminal.get("where") or terminal.get("cwd") or address
-            status = terminal.get("status") or "terminal"
-            agent = terminal.get("agent") or "terminal"
-            rows.append(
-                {
-                    "label": f"{machine + ' · ' if machine else ''}{place} · {agent} · {status}",
-                    "color": status_colors.get(status, COLOR["text"]),
-                    "click": row_command("herdr", "app-row", address),
-                }
-            )
-    elif HC:
-        rows.append({"label": "Herdr app · not running", "color": COLOR["subdued"]})
-    if tern is not None:
-        rows.append({"label": agent_summary("Tern", *tern), "color": COLOR["subdued"]})
-    elif TERN_AGENTS:
-        rows.append({"label": "Tern · not running", "color": COLOR["subdued"]})
-    rebuild_popup("herdr", rows)
+    sections = []
+    for state, heading, tone in AGENT_SECTIONS:
+        rows = [{**row, "tone": tone} for found, row in agents if found == state]
+        if rows:
+            sections.append({"title": heading, "note": str(len(rows)), "tone": tone, "rows": rows})
+    model = {
+        "title": "Agents",
+        "wide": True,
+        "search": "Search agents and terminals",
+        "sections": sections,
+        "empty": "No agents",
+    }
+    if count["terminal"]:
+        plural = "" if count["terminal"] == 1 else "s"
+        model["footer"] = f"Search also finds {count['terminal']} terminal{plural} without an agent"
+    publish("herdr", model)
 
 
 # --- timers ------------------------------------------------------------------
 
 
-def timer_snapshot(command: list[str]) -> dict | None:
-    """Run a timer command; `tick` also sweeps expired timers and announces them."""
-    snapshot = run_json([TIMER, *command], timeout=10)
-    if snapshot is None:
-        return None
-    for expired in snapshot.get("expired", []):
-        notify("Timer finished", expired["name"], sound=True)
-    return snapshot
-
-
 def timers(args: list[str]) -> None:
-    command = ["tick"]
-    if args[:1] == ["new"]:
-        query_text = ask("New timer", "Duration and name, for example 20m pasta")
-        if not query_text:
-            return
-        command = ["add", query_text]
-    elif args[:1] == ["row"]:
-        button = os.environ.get("BUTTON", "left")
-        timer_id, paused = args[1], args[2] == "paused"
-        command = ["cancel", timer_id] if button == "right" else ["resume" if paused else "pause", timer_id]
-    opened = toggle_popup("timers") if args[:1] == ["click"] else popup_open("timers")
-
-    snapshot = timer_snapshot(command)
+    if args:  # add, pause, resume or cancel, as the backend names them
+        act([TIMER, *args], timeout=10)
+    # `tick` also sweeps expired timers.
+    snapshot = run_json([TIMER, "tick"], timeout=10)
     if snapshot is None:
         sketchybar("--set", "timers", f"label={ICON_TIMER} !", f"label.color={COLOR['muted']}")
         return
+    for expired in snapshot["expired"]:
+        notify("Timer finished", expired["name"], sound=True)
     now = snapshot["now"]
     active = snapshot["timers"]
     running = [t for t in active if not t["paused"]]
@@ -560,20 +515,40 @@ def timers(args: list[str]) -> None:
         label, color = ICON_TIMER, COLOR["subdued"]
     sketchybar("--set", "timers", f"label={label}", f"label.color={color}")
 
-    if not opened:
-        return
-    rows = [{"label": "New timer…", "icon": ICON_PLUS, "color": COLOR["accent"], "click": row_command("timers", "new")}]
+    rows = []
     for timer in active:
-        remaining = timer["remainingMs"] if timer["paused"] else timer["deadlineMs"] - now
+        paused = timer["paused"]
+        toggle = (
+            {"icon": ICON_PLAY, "label": "Resume", "command": ["timers", "resume", timer["id"]]}
+            if paused
+            else {"icon": ICON_PAUSE, "label": "Pause", "command": ["timers", "pause", timer["id"]]}
+        )
+        cancel = {"icon": ICON_CLOSE, "label": "Cancel", "tone": "muted", "command": ["timers", "cancel", timer["id"]]}
+        remaining = format_remaining(timer["remainingMs"])
         rows.append(
             {
-                "label": f"{timer['name']}  {format_remaining(remaining)}   (click pauses, right-click cancels)",
-                "icon": ICON_PLAY if timer["paused"] else ICON_PAUSE,
-                "color": COLOR["subdued"] if timer["paused"] else COLOR["text"],
-                "click": row_command("timers", "row", timer["id"], "paused" if timer["paused"] else "running"),
+                "id": timer["id"],
+                "title": timer["name"],
+                "detail": f"{remaining}, paused" if paused else remaining,
+                "detailTone": "subdued" if paused else "accent",
+                "buttons": [toggle, cancel],
             }
         )
-    rebuild_popup("timers", rows)
+    publish(
+        "timers",
+        {
+            "title": "Timers",
+            "status": f"{len(active)} active" if active else "",
+            "input": {
+                "placeholder": "20m pasta",
+                "button": "Add",
+                "command": ["timers", "add"],
+                "presets": ["5m", "10m", "25m", "1h"],
+            },
+            "sections": [{"rows": rows}],
+            "empty": "No active timers",
+        },
+    )
 
 
 # --- AI usage ----------------------------------------------------------------
@@ -660,16 +635,8 @@ def stack_lines(slot: int, lines: list[tuple[str, str]]) -> None:
 
 
 def ai_usage(args: list[str]) -> None:
-    # Clicks can land on the logo (ai.N) or either text line (ai.N.top/bot).
-    name = ".".join(os.environ.get("NAME", "ai.0").split(".")[:2])
     if args[:1] == ["refresh"]:
         subprocess.run([OMP, "usage", "invalidate"], capture_output=True, check=False)
-        sketchybar("--set", "/.*/", "popup.drawing=off")
-    opened_name = None
-    if args[:1] == ["click"]:
-        opened_name = name if toggle_popup(name) else None
-    else:
-        opened_name = next((f"ai.{slot}" for slot in range(AI_SLOTS) if popup_open(f"ai.{slot}")), None)
 
     payload = run_json([OMP, "usage", "--json"], timeout=50)
     stale = payload is None
@@ -703,23 +670,42 @@ def ai_usage(args: list[str]) -> None:
             lines[-1][0] += f" {ICON_CLOSE}"
         show(item, True, f"icon.background.image={LOGO_DIR}/{account['provider']}-{ai_tone(worst)}.png")
         stack_lines(slot, [tuple(line) for line in lines])
-        if opened_name != item:
-            continue
-        age = format_duration((now - generated) // 60_000)
-        rows = [
-            {"label": f"AI limits · updated {age} ago" + (" · stale" if stale else ""), "color": COLOR["subdued"]},
-            {"label": f"{provider_label} · {account['email']}", "color": COLOR["accent"]},
-        ]
+
+    sections = []
+    for account in accounts:
+        rows = []
         for limit in account["limits"]:
             resets_at = (limit.get("window") or {}).get("resetsAt")
             if resets_at:
                 when = datetime.fromtimestamp(resets_at / 1000)
-                reset = f"resets in {format_duration((resets_at - now) // 60_000)} ({when:%a %-d %b %H:%M})"
+                detail = f"Resets in {format_duration((resets_at - now) // 60_000)}, {when:%a %-d %b %H:%M}"
             else:
-                reset = "reset unavailable"
-            rows.append({"label": f"{limit.get('label', '?')} · {round(limit['amount']['remaining'])}% · {reset}"})
-        rows.append({"label": "Refresh usage", "icon": ICON_REFRESH, "color": COLOR["accent"], "click": row_command("ai", "refresh")})
-        rebuild_popup(item, rows)
+                detail = "No reset time reported"
+            remaining = limit["amount"]["remaining"]
+            label = limit.get("label", "?")
+            rows.append(
+                {
+                    "id": f"{account['key']} {limit.get('id', label)}",
+                    "title": label,
+                    "meta": f"{round(remaining)}% left",
+                    "tone": ai_tone(remaining),
+                    "fraction": min(1, max(0, remaining / 100)),
+                    "detail": detail,
+                }
+            )
+        sections.append({"title": AI_PROVIDERS[account["provider"]][0], "note": account["email"], "tone": "text", "rows": rows})
+    updated = f"{datetime.fromtimestamp(generated / 1000):%H:%M}"
+    publish(
+        "ai",
+        {
+            "title": "AI limits",
+            "status": f"Not refreshed since {updated}" if stale else f"Updated {updated}",
+            "tone": "muted" if stale else "subdued",
+            "refresh": ["ai", "refresh"],
+            "sections": sections,
+            "empty": "No usage reported",
+        },
+    )
 
 
 # --- Notion todos ------------------------------------------------------------
@@ -729,57 +715,60 @@ def todo_sort_key(item: dict) -> tuple:
     return (item.get("due") or "9999-99-99", (item.get("title") or "").lower())
 
 
-def todos(args: list[str]) -> None:
-    command = None
-    if args[:1] == ["new"]:
-        text = ask("New Notion task", "Task title; @today, @fri, @2026-10-01 and !high/!low set due date and priority")
-        if not text:
-            return
-        command = ["create", text]
-    elif args[:1] == ["row"]:
-        cached = read_cache("todos.json") or {}
-        item = next((entry for entry in cached.get("items", []) if entry.get("id") == args[1]), {})
-        if os.environ.get("BUTTON", "left") == "right":
-            open_url(item.get("url", ""))
-            return
-        command = ["complete", args[1]]
-    opened = toggle_popup("todos") if args[:1] == ["click"] else popup_open("todos")
+def todo_row(item: dict, done: bool = False) -> dict:
+    task = item.get("id", "")
+    due = item.get("due") or ""
+    row = {
+        "id": task,
+        "title": item.get("title") or "Untitled",
+        "command": ["todos", "open", item.get("url", "")],
+        "label": "Open in Notion",
+        "closes": True,
+        "tone": "subdued" if done else "muted" if item.get("overdue") else "accent",
+        "check": (
+            {"label": "Reopen", "command": ["todos", "reopen", task], "done": True}
+            if done
+            else {"label": "Complete", "command": ["todos", "complete", task]}
+        ),
+    }
+    if item.get("overdue") and not done:
+        row["detail"] = f"Due {date.fromisoformat(due[:10]):%a %-d %b}"
+        row["detailTone"] = "muted"
+    return row
 
-    if command:
-        result = run_json([NOTION, *command])
-        if result is None:
-            notify("Notion", f"{command[0]} failed")
-    payload = run_json([NOTION, "list"]) or {"items": [], "stale": True, "error": "notion-todos failed"}
+
+def todos(args: list[str]) -> None:
+    if args[:1] == ["open"]:
+        open_url(args[1])
+        return
+    if args:  # create, complete or reopen, as the backend names them
+        act([NOTION, *args])
+
+    payload = run_json([NOTION, "list"]) or {"stale": True, "error": "notion-todos failed"}
     items = sorted(payload.get("items") or [], key=todo_sort_key)
-    write_cache("todos.json", {"items": items})
     today = datetime.now().strftime("%Y-%m-%d")
+    due_today = [item for item in items if not item.get("overdue")]
+    overdue = [item for item in items if item.get("overdue")]
     today_count = sum(1 for item in items if item.get("due") == today)
-    overdue_count = sum(1 for item in items if item.get("overdue"))
-    label = f"{ICON_CHECK} {today_count}  {ICON_CLOSE} {overdue_count}" if overdue_count else f"{ICON_CHECK} {today_count}"
-    color = COLOR["muted"] if overdue_count else COLOR["accent"] if today_count else COLOR["subdued"]
+    label = f"{ICON_CHECK} {today_count}  {ICON_CLOSE} {len(overdue)}" if overdue else f"{ICON_CHECK} {today_count}"
+    color = COLOR["muted"] if overdue else COLOR["accent"] if today_count else COLOR["subdued"]
     sketchybar("--set", "todos", f"label={label}", f"label.color={color}")
 
-    if not opened:
-        return
+    done = payload.get("completedToday") or []
+    model = {
+        "title": "Tasks",
+        "input": {"placeholder": "Call the vet @fri !high", "button": "Add", "command": ["todos", "create"]},
+        "sections": [
+            {"title": "Overdue", "note": str(len(overdue)), "tone": "muted", "rows": [todo_row(item) for item in overdue]},
+            {"title": "Today", "note": str(len(due_today)), "tone": "text", "rows": [todo_row(item) for item in due_today]},
+            {"title": "Done today", "note": str(len(done)), "rows": [todo_row(item, done=True) for item in done]},
+        ],
+        "empty": "Nothing due today",
+        "refresh": ["todos"],
+    }
     if payload.get("stale"):
-        header = f"Notion tasks · stale · {payload.get('error') or 'waiting for refresh'}"
-    else:
-        header = f"{overdue_count} overdue · {today_count} today · click completes, right-click opens"
-    rows = [
-        {"label": header, "color": COLOR["subdued"]},
-        {"label": "New task…", "icon": ICON_PLUS, "color": COLOR["accent"], "click": row_command("todos", "new")},
-    ]
-    for item in items:
-        due = item.get("due") or ""
-        rows.append(
-            {
-                "label": f"{item.get('title', '')[:70]}   {due}",
-                "icon": ICON_CLOSE if item.get("overdue") else ICON_CHECK,
-                "color": COLOR["muted"] if item.get("overdue") else COLOR["text"],
-                "click": row_command("todos", "row", item.get("id", "")),
-            }
-        )
-    rebuild_popup("todos", rows)
+        model["lines"] = [{"text": f"Notion did not answer: {payload.get('error') or 'waiting for refresh'}", "tone": "muted"}]
+    publish("todos", model)
 
 
 # --- work tasks --------------------------------------------------------------
@@ -790,11 +779,9 @@ def work(args: list[str]) -> None:
         show("work", False)
         show("sep.work", False)
         return
-    if args[:1] == ["row"]:
+    if args[:1] == ["open"]:
         open_url(args[1])
-        sketchybar("--set", "work", "popup.drawing=off")
         return
-    opened = toggle_popup("work") if args[:1] == ["click"] else popup_open("work")
 
     payload = run_json([WORK, "list"], timeout=55) or {"items": [], "stale": True, "error": "work-tasks failed", "events": []}
     for event in payload.get("events") or []:
@@ -808,21 +795,30 @@ def work(args: list[str]) -> None:
     show("work", visible, f"label={label}", f"label.color={color}")
     show("sep.work", visible)
 
-    if not opened or not visible:
-        return
-    if stale:
-        header = f"{WORK_LABEL} · stale · {payload.get('error') or 'waiting for refresh'}"
-    else:
-        header = f"{WORK_LABEL} · {len(items)} actionable tasks assigned to you · click opens"
-    rows = [{"label": header, "color": COLOR["subdued"]}]
-    for item in items:
-        rows.append(
+    model = {
+        "title": WORK_LABEL,
+        "status": f"{len(items)} assigned to you" if items else "",
+        "refresh": ["work"],
+        "sections": [
             {
-                "label": f"{item.get('title', '')[:70]}   {item.get('statusName', '')}",
-                "click": row_command("work", "row", item.get("url", "")),
+                "rows": [
+                    {
+                        "id": item.get("id", ""),
+                        "title": item.get("title", ""),
+                        "detail": item.get("statusName", ""),
+                        "command": ["work", "open", item.get("url", "")],
+                        "label": f"Open in {WORK_LABEL}",
+                        "closes": True,
+                    }
+                    for item in items
+                ]
             }
-        )
-    rebuild_popup("work", rows)
+        ],
+        "empty": "No tasks assigned to you",
+    }
+    if stale:
+        model["lines"] = [{"text": f"{WORK_LABEL} did not answer: {payload.get('error') or 'waiting for refresh'}", "tone": "muted"}]
+    publish("work", model)
 
 
 # --- warnings about scheduled jobs --------------------------------------------
@@ -880,9 +876,8 @@ def status_warning(
     unreadable record also shows `no <item>` once the Mac has been up for
     `missing_grace_seconds`, and stays hidden at 0.
     """
-    if args[:1] == ["row"]:
+    if args[:1] == ["log"]:
         detach(["ghostty", "-e", "/usr/bin/less", "+G", log_path])
-        sketchybar("--set", item, "popup.drawing=off")
         return
     try:
         status = json.loads(Path(status_path).read_text())
@@ -910,29 +905,36 @@ def status_warning(
     label = f"{ICON_ALERT} {item}" if failed else f"{ICON_ALERT} no {item}"
     show(item, visible, f"label={label}", f"label.color={COLOR['muted']}")
     show(f"sep.{item}", visible)
-    opened = toggle_popup(item) if args[:1] == ["click"] else popup_open(item)
-    if not opened or not visible:
+    if not visible:
         return
-    revision_suffix = f" · {revision}" if revision else ""
-    last_success = {"label": f"Last successful {item} · {ago(status.get('lastSuccessAt') or 0, now)}", "color": COLOR["subdued"]}
+    revision_suffix = f", {revision}" if revision else ""
+    last_success = {"text": f"Last successful {item}: {ago(status.get('lastSuccessAt') or 0, now)}", "tone": "subdued"}
     if failed:
-        rows = [
-            {"label": f"{title} failed · {ago(finished, now)}{revision_suffix}", "color": COLOR["muted"]},
-            {"label": (status.get("error") or "")[:120]},
-            last_success,
-        ]
+        heading = f"{title} failed"
+        when = f"{ago(finished, now)}{revision_suffix}"
+        lines = [{"text": status.get("error") or "No error was recorded"}, last_success]
     elif stale:
-        rows = [
-            {"label": f"{title} has not run · last run {ago(finished, now)}{revision_suffix}", "color": COLOR["muted"]},
-            last_success,
-        ]
+        heading = f"{title} has not run"
+        when = f"Last run {ago(finished, now)}{revision_suffix}"
+        lines = [last_success]
     else:
-        rows = [
-            {"label": f"{title} has not reported at all · booted {ago(booted, now)}", "color": COLOR["muted"]},
-            {"label": f"Skipped runs leave no record; see {log_path}"},
-        ]
-    rows.append({"label": f"Open the {item} log", "click": row_command(item, "row")})
-    rebuild_popup(item, rows)
+        heading = f"{title} has not reported"
+        when = f"Booted {ago(booted, now)}"
+        lines = [{"text": f"Skipped runs leave no record; their reason is in {log_path}"}]
+    publish(
+        item,
+        {
+            "title": heading,
+            "lines": [{"text": when, "tone": "muted"}, *lines],
+            "sections": [
+                {
+                    "rows": [
+                        {"id": "log", "icon": ICON_FILE, "title": f"Open the {item} log", "command": [item, "log"], "closes": True}
+                    ]
+                }
+            ],
+        },
+    )
 
 
 def upgrade(args: list[str]) -> None:
@@ -986,11 +988,11 @@ def main() -> None:
     if len(sys.argv) < 2 or sys.argv[1] not in WIDGETS:
         print(f"usage: widgets.py {{{'|'.join(WIDGETS)}}} [action ...]", file=sys.stderr)
         sys.exit(2)
-    if os.environ.get("SENDER") == "mouse.exited.global":
-        if not popup_settling():
-            sketchybar("--set", "/.*/", "popup.drawing=off")
-        return
-    WIDGETS[sys.argv[1]](sys.argv[2:])
+    try:
+        WIDGETS[sys.argv[1]](sys.argv[2:])
+    except ActionFailed as error:
+        print(error, file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
