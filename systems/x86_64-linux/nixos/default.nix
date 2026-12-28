@@ -118,6 +118,9 @@ in
     # Load the NVIDIA modules beside early boot, not ahead of sysinit.target.
     nvidia-background-load.enable = true;
 
+    # While Deadlock runs, swap out other programs before the game.
+    deadlock-memory.enable = true;
+
     # Do not hold logins for Home Manager when its generation is already
     # active; that run follows five minutes after boot.
     home-activation-after-boot.enable = true;
