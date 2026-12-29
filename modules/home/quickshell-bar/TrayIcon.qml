@@ -17,11 +17,28 @@ Item {
         const match = /^Komai(?: \| [A-Za-z_][A-Za-z0-9_-]*)?(?:\n([1-9][0-9]?) room(?:\(s\)|s)? needs? attention)?$/.exec(tooltip);
         return match ? (match[1] ? Number(match[1]) : 0) : -1;
     }
+    readonly property bool tesseract: item.id === "Tesseract"
+    // What the replaced icon said besides its logo: 0 nothing, 1 unread, 2 a
+    // mention. -1 where that is not known, which keeps the native icon.
+    readonly property int mark: {
+        if (tesseract)
+            return dotReader.item?.mark ?? -1;
+        if (item.id === "io.github.c9dev.PenguinMail") {
+            const match = /^Penguin Mail(: .+ unread messages?)?$/.exec(item.title);
+            return match ? Number(match[1] !== undefined) : -1;
+        }
+        return -1;
+    }
     readonly property string customSource: {
         if (item.status !== Status.Active)
             return "";
         if (komaiAttentionCount >= 0)
             return "file://@komaiIcon@";
+        if (mark >= 0)
+            return tesseract ? "file://@tesseractIcon@" : "file://@penguinMailIcon@";
+        // White on clear already, so its own drawing only needs the colour.
+        if (item.id === "so.stencil.tern")
+            return item.icon;
 
         const id = item.id.toLowerCase();
         const nativeSource = item.icon;
@@ -40,6 +57,37 @@ Item {
 
     implicitWidth: 17
     implicitHeight: 17
+
+    // Tesseract tells of messages only with a dot painted into its icon, at the
+    // place and in the colours of `badge_dot_px` in its tray_icon.h.
+    Loader {
+        id: dotReader
+
+        active: root.tesseract
+        sourceComponent: Canvas {
+            property int mark: -1
+            readonly property string icon: root.item.icon
+
+            width: 16
+            height: 16
+            opacity: 0
+            onIconChanged: loadImage(icon)
+            onImageLoaded: requestPaint()
+            onPaint: {
+                if (!isImageLoaded(icon))
+                    return;
+                const context = getContext("2d");
+                // The middle of the dot, 50/64 along both sides, over the whole
+                // canvas: getImageData counts in the screen's own pixels.
+                const side = 40 * width;
+                context.clearRect(0, 0, width, height);
+                context.drawImage(icon, width / 2 - side * 50 / 64, height / 2 - side * 50 / 64, side, side);
+                const pixel = context.getImageData(4, 4, 1, 1).data;
+                const red = pixel[0], green = pixel[1], blue = pixel[2];
+                mark = red > 180 && green < 100 && blue < 100 ? 2 : red < 40 && green > 100 && blue > 220 ? 1 : 0;
+            }
+        }
+    }
 
     Image {
         id: customImage
@@ -67,6 +115,19 @@ Item {
         sourceSize.height: height
         fillMode: Image.PreserveAspectFit
         visible: customImage.status !== Image.Ready
+    }
+
+    Rectangle {
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: -1
+        width: 7
+        height: 7
+        radius: 3.5
+        color: root.mark === 2 ? "#f38ba8" : "#fab387"
+        border.width: 1
+        border.color: "#11111b"
+        visible: root.mark > 0 && customImage.status === Image.Ready
     }
 
     Rectangle {

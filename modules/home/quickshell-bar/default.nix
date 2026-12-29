@@ -32,6 +32,7 @@ let
     "helium-browser" = ./icons/helium.svg;
     "htop" = ./icons/htop.svg;
     "io.github.benjamimgois.goverlay" = ./icons/goverlay.svg;
+    "io.github.c9dev.penguinmail" = ./icons/penguin-mail.svg;
     "jellyfin-mpv-shim" = ./icons/jellyfin.svg;
     "nvim" = ./icons/neovim.svg;
     "org.gnome.nautilus" = ./icons/files.svg;
@@ -40,8 +41,10 @@ let
     "org.prismlauncher.prismlauncher" = ./icons/prismlauncher.svg;
     "org.remmina.remmina" = ./icons/remmina.svg;
     "slack" = ./icons/slack.svg;
+    "so.stencil.tern" = ./icons/tern.svg;
     "steam" = ./icons/steam.svg;
     "teams-for-linux" = ./icons/teams.svg;
+    "tesseract-matrix" = ./icons/tesseract.svg;
     "webstorm" = ./icons/webstorm.svg;
   };
   profileIcon = relative: "${config.home.profileDirectory}/share/icons/hicolor/${relative}";
@@ -293,6 +296,8 @@ let
     steamIcon = appIcons.steam;
     jellyfinIcon = appIcons.jellyfin-mpv-shim;
     komaiIcon = ./icons/komai.svg;
+    penguinMailIcon = ./icons/penguin-mail.svg;
+    tesseractIcon = ./icons/tesseract.svg;
     inherit fontFamily;
   };
   trayMenu = pkgs.replaceVars ./TrayMenu.qml (

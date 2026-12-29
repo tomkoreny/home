@@ -16,6 +16,7 @@ Scope {
         case "element": case "element-desktop": case "element desktop": return "element";
         case "betterbird": return "betterbird";
         case "io.github.c9dev.penguinmail": case "penguin-mail": case "penguin mail": return "penguin";
+        case "tesseract": case "tesseract-matrix": case "tesseract-matrix-gtk": return "tesseract";
         case "slack": return "slack";
         case "teams-for-linux": case "teams for linux": case "teams": case "microsoft teams": return "teams";
         case "discord": return "discord";
