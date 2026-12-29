@@ -37,9 +37,19 @@ ShellRoot {
     property var headsetAnchor: null
     property var volumeAnchor: null
 
+    // Numbers instead of shapes everywhere, not only in the item whose panel
+    // is open: `qs -c tom-bar ipc call panel numbers`.
+    property bool numbersAlways: false
+    readonly property real now: clock.date.getTime()
+
     function toggleMute(): void {
         if (audio)
             audio.muted = !audio.muted;
+    }
+
+    function changeVolume(by: real): void {
+        if (audio)
+            audio.volume = Math.max(0, Math.min(1, audio.volume + by));
     }
 
     Connections {
@@ -201,28 +211,6 @@ ShellRoot {
             : "--";
     }
 
-    function aiRemainingColor(remaining: var): string {
-        if (typeof remaining !== "number")
-            return "@subdued@";
-        if (remaining <= 10)
-            return "@muted@";
-        if (remaining <= 25)
-            return "@accent@";
-        return "@text@";
-    }
-
-    function aiAccountColor(account: var): string {
-        const numericLimits = account.barLimits.filter(
-            limit => typeof limit.remaining === "number"
-        );
-        if (numericLimits.length === 0)
-            return "@subdued@";
-        let remaining = numericLimits[0].remaining;
-        for (const limit of numericLimits)
-            remaining = Math.min(remaining, limit.remaining);
-        return aiRemainingColor(remaining);
-    }
-
     function relativeDuration(milliseconds: real): string {
         const totalMinutes = Math.max(0, Math.floor(milliseconds / 60000));
         const days = Math.floor(totalMinutes / 1440);
@@ -233,17 +221,6 @@ ShellRoot {
         if (hours > 0)
             return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
         return `${minutes}m`;
-    }
-
-    function aiWindowIcon(windowId: string): string {
-        return windowId === "5h" ? "󰔛" : "󰃭";
-    }
-
-    function aiResetText(limit: var): string {
-        if (typeof limit.resetsAt !== "number")
-            return "--";
-        const remaining = relativeDuration(limit.resetsAt - clock.date.getTime());
-        return remaining.replace(/\s/g, "");
     }
 
     function aiUsageTooltip(): string {
@@ -324,6 +301,33 @@ ShellRoot {
         onTriggered: root.refreshAiUsage(false)
     }
 
+    // The glass gets denser as the sky behind it brightens: the height of the
+    // sun over Prague, as in modules/home/sky-wallpaper.
+    Binding {
+        target: Look
+        property: "daylight"
+        value: {
+            const rad = Math.PI / 180, days = root.now / 86400000 - 10957.5;
+            const anomaly = (357.529 + 0.98560028 * days) * rad, tilt = 23.439 * rad;
+            const longitude = (280.459 + 0.98564736 * days + 1.915 * Math.sin(anomaly) + 0.02 * Math.sin(2 * anomaly)) * rad;
+            const ascension = Math.atan2(Math.cos(tilt) * Math.sin(longitude), Math.cos(longitude));
+            const declination = Math.asin(Math.sin(tilt) * Math.sin(longitude));
+            const hour = ((18.697374558 + 24.06570982441908 * days) * 15 + 14.43) * rad - ascension;
+            const height = Math.asin(Math.sin(50.08 * rad) * Math.sin(declination)
+                + Math.cos(50.08 * rad) * Math.cos(declination) * Math.cos(hour)) / rad;
+            return Math.max(0, Math.min(1, (height + 9) / 14));
+        }
+    }
+
+    // Hyprland announces no change of a monitor's power, and the bar stands
+    // still on one that is off.
+    Timer {
+        interval: 20000
+        repeat: true
+        running: true
+        onTriggered: Hyprland.refreshMonitors()
+    }
+
     function audioIcon(): string {
         if (audioMuted)
             return "󰖁";
@@ -345,8 +349,7 @@ ShellRoot {
 
     Notifications {
         id: notifications
-        overlayController: overlays
-        targetOutput: root.statusOutput
+        centerVisible: barPanel.isOpen("clock")
     }
     OverlayController {
         id: overlays
@@ -381,9 +384,36 @@ ShellRoot {
     }
     SystemUsageService {
         id: systemUsage
+        watching: barPanel.isOpen("system")
     }
     AgentService {
         id: agents
+    }
+    GraphicsCardService {
+        id: graphicsCard
+        watching: barPanel.isOpen("system")
+    }
+    AppointmentService {
+        id: appointments
+    }
+    CaptureService {
+        id: capture
+    }
+    ConnectionService {
+        id: connection
+    }
+    HomelabAlertService {
+        id: homelab
+    }
+    MediaService {
+        id: media
+    }
+    WeatherService {
+        id: weather
+    }
+    UnreadService {
+        id: unread
+        notificationService: notifications
     }
 
     Connections {
@@ -424,7 +454,17 @@ ShellRoot {
         overlayController: overlays
         anchors: root.panelAnchors
         barHeight: root.barHeight
-        ownModels: ({ herdr: agents.model, upgrade: upgradeStatus.panel, backup: backupStatus.panel })
+        notificationService: notifications
+        weatherService: weather
+        clockService: clock
+        ownModels: ({
+            herdr: agents.model,
+            upgrade: upgradeStatus.panel,
+            backup: backupStatus.panel,
+            connection: connection.panel,
+            homelab: homelab.panel,
+            system: systemUsage.panel(graphicsCard)
+        })
         warnings: ({
             todos: todos.stale && todos.error !== "" ? `Notion did not answer: ${todos.error}` : "",
             work: workTasks.stale && workTasks.error !== "" ? `${@workProviderLabel@} did not answer: ${workTasks.error}` : ""
@@ -441,7 +481,9 @@ ShellRoot {
         }
         onOwnCommand: (widget, action) => {
             const service = widget === "backup" ? backupStatus : upgradeStatus;
-            if (action === "log")
+            if (action === "htop")
+                systemUsage.openMonitor();
+            else if (action === "log")
                 service.openLog();
             else
                 service.retry();
@@ -515,12 +557,18 @@ ShellRoot {
     IpcHandler {
         target: "panel"
 
-        // herdr, timers, ai, todos, work, clock, upgrade or backup
+        // herdr, timers, ai, todos, work, clock, system, upgrade, backup,
+        // connection or homelab
         function toggle(widget: string): bool {
-            const known = ["herdr", "timers", "ai", "todos", "work", "clock", "upgrade", "backup"].includes(widget);
+            const known = ["herdr", "timers", "ai", "todos", "work", "clock", "system", "upgrade", "backup", "connection", "homelab"].includes(widget);
             if (known)
                 barPanel.toggle(widget, null);
             return known;
+        }
+
+        function numbers(): bool {
+            root.numbersAlways = !root.numbersAlways;
+            return root.numbersAlways;
         }
     }
     IpcHandler {
@@ -568,7 +616,7 @@ ShellRoot {
         target: "notifications"
 
         function toggle(): bool {
-            notifications.toggleCenter();
+            barPanel.toggle("clock", null);
             return notifications.centerVisible;
         }
 
@@ -583,15 +631,22 @@ ShellRoot {
     }
 
     Variants {
+        id: bars
         model: Quickshell.screens.filter(screen => root.outputs.includes(screen.name))
 
         DesktopBar {
             shellRoot: root
             clockService: clock
-            notificationService: notifications
             headsetService: headset
-            upgradeStatusService: upgradeStatus
-            backupStatusService: backupStatus
+            warningServices: [
+                { id: "connection", service: connection },
+                { id: "homelab", service: homelab },
+                { id: "upgrade", service: upgradeStatus },
+                { id: "backup", service: backupStatus }
+            ]
+            captureService: capture
+            mediaService: media
+            unreadService: unread
             overlayController: overlays
             panelController: barPanel
             agentService: agents
@@ -602,5 +657,17 @@ ShellRoot {
             workService: workTasks
             usageService: systemUsage
         }
+    }
+
+    CentreIsland {
+        targetScreen: Quickshell.screens.find(screen => screen.name === root.statusOutput) ?? null
+        bar: bars.instances.find(bar => bar.statusHost) ?? null
+        clockService: clock
+        headsetService: headset
+        notificationService: notifications
+        appointmentService: appointments
+        panelController: barPanel
+        showSeconds: root.showSeconds
+        onSecondsToggled: root.showSeconds = !root.showSeconds
     }
 }

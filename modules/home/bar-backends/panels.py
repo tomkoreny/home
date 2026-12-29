@@ -47,6 +47,7 @@ import sys
 import time
 import unicodedata
 from datetime import date, datetime, timedelta
+from urllib.parse import urlencode
 
 # Programs and paths, which differ between the hosts (see default.nix). An
 # empty one belongs to something this host does not have.
@@ -67,11 +68,12 @@ class ActionFailed(Exception):
     """An action from a panel failed; the panel shows the message."""
 
 
-def run_json(command: list[str], timeout: int = 45, quiet: bool = False) -> dict | None:
+def run_json(command: list[str], timeout: int = 45, quiet: bool = False) -> dict | list | None:
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
-        print(f"{command[0]}: {error}", file=sys.stderr)
+        if not quiet:
+            print(f"{command[0]}: {error}", file=sys.stderr)
         return None
     if result.returncode != 0:
         if not quiet:
@@ -570,6 +572,49 @@ def calendar_events() -> dict:
         return {"error": "The calendars have not been read yet"}
 
 
+def calendar_items(payload: dict):
+    """The same meeting or holiday can come with several accounts."""
+    seen = set()
+    events = payload.get("events") or []
+    for event in sorted(events, key=lambda event: (not event["allDay"], event["start"], event["title"])):
+        same = (event["title"].casefold(), event["start"], event["end"])
+        if same in seen or CANCELLED.match(event["title"]):
+            continue
+        seen.add(same)
+        yield event
+
+
+def next_appointment(payload: dict, now: datetime) -> dict | None:
+    """Keep the most recent start for five minutes, not for the whole meeting.
+
+    An ongoing meeting must not mask another one that starts during it.
+    """
+    upcoming = None
+    for event in calendar_items(payload):
+        if event["allDay"]:
+            continue
+        start = datetime.fromisoformat(event["start"])
+        end = datetime.fromisoformat(event["end"])
+        if end <= now or start + timedelta(minutes=5) <= now:
+            continue
+        if upcoming and start > now:
+            break
+        if not upcoming or start > upcoming[0]:
+            upcoming = (start, end, event)
+        if start > now:
+            break
+    if not upcoming:
+        return None
+    start, end, event = upcoming
+    return {
+        "title": event["title"] or "Untitled",
+        "start": int(start.timestamp() * 1000),
+        "end": int(end.timestamp() * 1000),
+        "link": event.get("link") or "",
+        "location": event.get("location") or "",
+    }
+
+
 def clock_model(payload: dict) -> dict:
     now = datetime.now()
     today = now.date()
@@ -581,13 +626,7 @@ def clock_model(payload: dict) -> dict:
     range_end = (last_month + timedelta(days=32)).replace(day=1)
 
     days: dict[date, list[dict]] = {}
-    seen = set()  # the same holiday comes with every account
-    events = payload.get("events") or []
-    for event in sorted(events, key=lambda event: (not event["allDay"], event["start"], event["title"])):
-        same = (event["title"].casefold(), event["start"], event["end"])
-        if same in seen or CANCELLED.match(event["title"]):
-            continue
-        seen.add(same)
+    for event in calendar_items(payload):
         first, last = event_days(event)
         over = not event["allDay"] and datetime.fromisoformat(event["end"]) <= now
         going_on = not event["allDay"] and datetime.fromisoformat(event["start"]) <= now and not over
@@ -629,6 +668,102 @@ def clock_model(payload: dict) -> dict:
     return model
 
 
+# --- homelab -----------------------------------------------------------------
+
+
+def alert_link(grafana: str, name: str) -> str:
+    """Grafana can show every firing instance of a rule in one query."""
+    if not grafana:
+        return ""
+    query = {
+        "refId": "A",
+        "datasource": {"uid": "prometheus", "type": "prometheus"},
+        "expr": f'ALERTS{{alertname={json.dumps(name)},alertstate="firing"}}',
+    }
+    pane = {"datasource": "prometheus", "queries": [query], "range": {"from": "now-6h", "to": "now"}}
+    params = urlencode({"panes": json.dumps({"a": pane}, separators=(",", ":")), "schemaVersion": 1})
+    return f"https://{grafana}/explore?{params}"
+
+
+def firing_alerts(alerts: list[dict], grafana: str) -> list[dict]:
+    """Only problems Alertmanager would notify about, one per affected target."""
+    rows = []
+    links = {}
+    for alert in alerts:
+        labels, status = alert["labels"], alert["status"]
+        name = labels["alertname"]
+        if name in ("Watchdog", "InfoInhibitor") or status["state"] != "active":
+            continue
+        if status.get("silencedBy") or status.get("inhibitedBy"):
+            continue
+        annotations = alert.get("annotations", {})
+        if name not in links:
+            links[name] = alert_link(grafana, name)
+        rows.append({
+            "name": name,
+            "severity": labels.get("severity", ""),
+            "summary": annotations.get("summary") or annotations.get("description") or "",
+            "since": alert["startsAt"],
+            "url": links[name],
+        })
+    return rows
+
+
+def alert_summary(alerts: list[dict]) -> dict:
+    # Count the affected targets, but keep the panel to one row per rule.
+    groups = {}
+    for alert in sorted(alerts, key=lambda alert: datetime.fromisoformat(alert["since"])):
+        groups.setdefault(alert["name"], []).append(alert)
+    sections = [{"title": title, "rows": [], "note": 0} for title in ("Critical", "Warnings", "Other")]
+    priority = {"critical": 0, "page": 0, "error": 0, "warning": 1}
+    urgent = sum(priority.get(alert["severity"], 2) == 0 for alert in alerts)
+    for name, instances in groups.items():
+        first = instances[0]
+        section = sections[min(priority.get(item["severity"], 2) for item in instances)]
+        section["note"] += len(instances)
+        started = datetime.fromisoformat(first["since"]).astimezone()
+        row = {
+            "id": name,
+            "title": f"{name} ×{len(instances)}" if len(instances) > 1 else name,
+            "detail": first["summary"],
+            "meta": f"Since {started:%-d %b, %H:%M}",
+        }
+        if first["url"]:
+            row |= {"command": ["homelab", "open", first["url"]], "label": "Open in Grafana", "closes": True}
+        section["rows"].append(row)
+    return {
+        "count": urgent,
+        "alerts": alerts,
+        "panel": {
+            "title": "Homelab alerts",
+            "status": f"{len(alerts)} firing",
+            "wide": True,
+            "sections": [section for section in sections if section["rows"]],
+            "empty": "No alerts firing",
+        },
+    }
+
+
+def homelab_alerts() -> dict:
+    # Never use kubectl's current context: it often points at a work cluster.
+    config = os.path.expanduser("~/.kube/homelab-talos.yaml")
+    if not os.access(config, os.R_OK):
+        return {"error": "The homelab kubeconfig is not readable"}
+    get = [CONFIG["kubectl"], "--kubeconfig", config, "--request-timeout=8s", "get", "--raw"]
+    path = "/api/v1/namespaces/observability/services/http:alertmanager-operated:9093/proxy/api/v2/alerts"
+    filters = "?active=true&silenced=false&inhibited=false&unprocessed=false"
+    alerts = run_json([*get, path + filters], timeout=10, quiet=True)
+    if not isinstance(alerts, list):
+        return {"error": "Alertmanager did not answer"}
+    # Alertmanager's own links only resolve inside the cluster. Discover the
+    # Grafana ingress here, without putting a private host in the bar config.
+    ingress = "/apis/networking.k8s.io/v1/namespaces/observability/ingresses/observability-kube-prometheus-stack-grafana"
+    ui = run_json([*get, ingress], timeout=10, quiet=True) if alerts else None
+    hosts = (ui or {}).get("spec", {}).get("rules", [])
+    host = hosts[0].get("host", "") if hosts else ""
+    return alert_summary(firing_alerts(alerts, host))
+
+
 # --- actions and the command line ----------------------------------------------
 
 
@@ -660,6 +795,10 @@ def model(widget: str) -> dict | None:
         return agents()[0]
     if widget == "clock":
         return clock_model(calendar_events())
+    if widget == "appointment":
+        return {"next": next_appointment(calendar_events(), datetime.now())}
+    if widget == "alerts":
+        return homelab_alerts()
     build, command = {
         "timers": (timers_model, [CONFIG["timer"], "list"]),
         "ai": (ai_model, [CONFIG["omp"], "usage", "--json"]),

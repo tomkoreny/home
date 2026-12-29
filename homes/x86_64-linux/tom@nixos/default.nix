@@ -162,8 +162,18 @@ in
     monitorSerial = "6D12YZ3";
   };
 
-  # Preserve the original artwork on the centre display and use the generated
-  # portrait outpaints as seamless extensions on the two side displays.
+  # The same artwork by the sun and the weather, over all three displays.
+  tomkoreny.sky-wallpaper = {
+    enable = true;
+    outputs = {
+      HDMI-A-2 = "left";
+      DP-2 = "centre";
+      DP-3 = "right";
+    };
+  };
+
+  # Behind it, and what is left when it is not running: the original artwork on
+  # the centre display and the generated portrait outpaints on the side ones.
   services.hyprpaper.settings.wallpaper = lib.mkForce [
     {
       monitor = "HDMI-A-2";

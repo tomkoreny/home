@@ -86,11 +86,13 @@ hl.config({
             range = 4,
             render_power = 3,
         },
+        -- Only for the bar's glass: the layer rules below turn it on there and
+        -- the window rule keeps it away from translucent windows.
         blur = {
-            enabled = false,
-            size = 3,
-            passes = 1,
-            vibrancy = 0.1696,
+            enabled = true,
+            size = 7,
+            passes = 3,
+            vibrancy = 0.25,
         },
     },
     animations = { enabled = true },
@@ -163,6 +165,24 @@ for _, workspace in ipairs({ "w[t1]", "w[tg1]", "f[1]" }) do
         rounding = 0,
     })
 end
+
+-- The bar, its centre and its panels are frosted glass
+-- (modules/home/quickshell-bar/Look.qml). Their windows are larger than what
+-- they show, so whatever is nearly transparent stays clear.
+for _, namespace in ipairs({ "^tom-bar-.*$", "^tom-centre$", "^tom-panel$" }) do
+    hl.layer_rule({
+        name = "glass-" .. namespace,
+        match = { namespace = namespace },
+        blur = true,
+        blur_popups = true,
+        ignore_alpha = 0.3,
+    })
+end
+hl.window_rule({
+    name = "no-window-blur",
+    match = { class = ".*" },
+    no_blur = true,
+})
 
 -- Per-device layouts for regular keyboards.
 hl.device({ name = "usb-usb-keyboard", kb_layout = "us,cz" })

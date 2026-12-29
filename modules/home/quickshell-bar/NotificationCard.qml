@@ -2,214 +2,197 @@ import Quickshell
 import Quickshell.Services.Notifications
 import QtQuick
 
-Rectangle {
+// One notification, without a frame of its own: it lies on the glass of the
+// centre or of the calendar panel.
+Item {
     id: card
 
     required property var entry
     property bool banner: false
     readonly property var notification: entry ? entry.notification : null
-    readonly property var defaultAction: {
-        if (!notification)
-            return null;
-        for (let i = 0; i < notification.actions.length; ++i) {
-            const action = notification.actions[i];
-            if (action.identifier === "default")
-                return action;
-        }
-        return null;
-    }
+    readonly property bool critical: notification !== null && notification.urgency === NotificationUrgency.Critical
+    readonly property var actions: notification ? notification.actions.filter(action => action.identifier !== "default") : []
+    readonly property var defaultAction: notification ? notification.actions.find(action => action.identifier === "default") ?? null : null
     readonly property string iconSource: {
         if (!notification)
             return "";
         if (notification.image !== "")
             return notification.image;
-        if (notification.appIcon !== "")
-            return Quickshell.iconPath(notification.appIcon, true);
-        return "";
+        const named = notification.appIcon || DesktopEntries.heuristicLookup(notification.desktopEntry || notification.appName)?.icon || "";
+        return named !== "" ? Quickshell.iconPath(named, true) : "";
     }
 
     signal closeRequested
-    signal hoverStateChanged(bool hovered)
 
-    implicitHeight: content.implicitHeight + 20
-    radius: 8
-    color: banner ? "@surface@" : "@cardSurface@"
-    border.width: 1
-    border.color: notification
-        && notification.urgency === NotificationUrgency.Critical ? "@muted@" : "@border@"
+    implicitHeight: Math.max(38, words.height) + (banner ? 26 : 14)
+
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: 5
+        radius: 14
+        color: Look.hover
+        opacity: whole.containsMouse && card.defaultAction !== null ? 1 : 0
+
+        Behavior on opacity {
+            NumberAnimation { duration: 140 }
+        }
+    }
 
     MouseArea {
+        id: whole
+
         anchors.fill: parent
-        enabled: card.defaultAction !== null
-        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-        onClicked: card.defaultAction.invoke()
+        hoverEnabled: true
+        cursorShape: card.defaultAction !== null ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onClicked: card.defaultAction?.invoke()
     }
 
-    HoverHandler {
-        onHoveredChanged: card.hoverStateChanged(hovered)
-    }
+    Rectangle {
+        id: mark
 
-    Column {
-        id: content
+        x: 14
+        y: card.banner ? 10 : 6
+        width: 38
+        height: 38
+        radius: 11
+        color: Look.tint(card.critical ? Look.alert : Look.accent, 0.2)
 
-        z: 1
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.margins: 10
-        spacing: 7
+        Image {
+            id: picture
 
-        Item {
-            width: parent.width
-            height: Math.max(38, identity.implicitHeight)
-
-            Image {
-                id: appIcon
-
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                width: 36
-                height: 36
-                visible: card.iconSource !== ""
-                source: card.iconSource
-                sourceSize.width: 36
-                sourceSize.height: 36
-                fillMode: Image.PreserveAspectFit
-            }
-
-            Rectangle {
-                anchors.fill: appIcon
-                visible: !appIcon.visible
-                radius: 8
-                color: "@accentSurface@"
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "󰂚"
-                    color: "@accent@"
-                    font.family: "@fontFamily@"
-                    font.pixelSize: 18
-                }
-            }
-
-            Column {
-                id: identity
-
-                anchors.left: appIcon.right
-                anchors.leftMargin: 10
-                anchors.right: closeButton.left
-                anchors.rightMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 2
-
-                Text {
-                    width: parent.width
-                    text: card.notification ? card.notification.appName : ""
-                    color: "@subdued@"
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                    font.family: "@fontFamily@"
-                    font.pixelSize: 11
-                }
-
-                Text {
-                    width: parent.width
-                    text: card.notification ? card.notification.summary : ""
-                    color: "@text@"
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                    font.family: "@fontFamily@"
-                    font.pixelSize: 13
-                    font.weight: Font.DemiBold
-                }
-            }
-
-            Rectangle {
-                id: closeButton
-
-                anchors.top: parent.top
-                anchors.right: parent.right
-                width: 24
-                height: 24
-                radius: 6
-                color: closeMouse.containsMouse ? "@accentSurface@" : "transparent"
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "×"
-                    color: closeMouse.containsMouse ? "@accent@" : "@subdued@"
-                    font.family: "@fontFamily@"
-                    font.pixelSize: 17
-                }
-
-                MouseArea {
-                    id: closeMouse
-
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: card.closeRequested()
-                }
-            }
+            anchors.centerIn: parent
+            width: 30
+            height: 30
+            source: card.iconSource
+            sourceSize.width: 60
+            sourceSize.height: 60
+            fillMode: Image.PreserveAspectFit
+            visible: status === Image.Ready
         }
 
         Text {
+            anchors.centerIn: parent
+            visible: !picture.visible
+            text: card.notification?.appName.toLowerCase() === "omp" ? "π" : String.fromCodePoint(card.critical ? 0xF0026 : 0xF009A)
+            color: card.critical ? Look.alert : Look.accent
+            font.family: Look.font
+            font.pixelSize: 18
+        }
+    }
+
+    Column {
+        id: words
+
+        x: mark.x + mark.width + 12
+        y: mark.y
+        width: card.width - x - 44
+        spacing: 1
+
+        Text {
             width: parent.width
-            visible: text !== ""
-            text: card.notification ? card.notification.body : ""
-            color: "@text@"
-            wrapMode: Text.Wrap
-            maximumLineCount: card.banner ? 4 : 8
+            text: card.notification?.appName ?? ""
+            color: card.critical ? Look.alert : Look.subdued
             elide: Text.ElideRight
             textFormat: Text.PlainText
-            font.family: "@fontFamily@"
-            font.pixelSize: 12
-            lineHeight: 1.15
+            font.family: Look.font
+            font.pixelSize: 11
+        }
+        Text {
+            width: parent.width
+            text: card.notification?.summary ?? ""
+            color: Look.text
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            font.family: Look.font
+            font.pixelSize: 14
+            font.weight: Font.DemiBold
+        }
+        Text {
+            width: parent.width
+            visible: text !== ""
+            text: card.notification?.body ?? ""
+            color: Look.text
+            wrapMode: Text.Wrap
+            maximumLineCount: card.banner ? 4 : 6
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            font.family: Look.font
+            font.pixelSize: 13
         }
 
         Flow {
             width: parent.width
-            spacing: 6
-            visible: card.notification && card.notification.actions.length > 0
+            topPadding: 8
+            spacing: 7
+            visible: card.actions.length > 0
 
             Repeater {
-                model: card.notification ? card.notification.actions : []
+                model: card.actions
 
                 Rectangle {
-                    id: actionButton
+                    id: button
 
                     required property var modelData
-                    width: Math.min(actionLabel.implicitWidth + 18, content.width)
-                    height: 28
-                    radius: 6
-                    color: actionMouse.containsMouse ? "@accentSurface@" : "transparent"
-                    border.width: 1
-                    border.color: actionMouse.containsMouse ? "@accent@" : "@border@"
+
+                    width: Math.min(label.implicitWidth + 24, words.width)
+                    height: 27
+                    radius: 9
+                    color: buttonMouse.containsMouse ? Look.accent : Look.hover
+
+                    Behavior on color {
+                        ColorAnimation { duration: 140 }
+                    }
 
                     Text {
-                        id: actionLabel
+                        id: label
 
                         anchors.centerIn: parent
-                        width: Math.min(implicitWidth, content.width - 18)
-                        text: actionButton.modelData.text
-                        color: actionMouse.containsMouse ? "@accent@" : "@text@"
+                        width: Math.min(implicitWidth, words.width - 24)
+                        text: button.modelData.text
+                        color: buttonMouse.containsMouse ? Look.ink : Look.text
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
-                        font.family: "@fontFamily@"
-                        font.pixelSize: 11
+                        font.family: Look.font
+                        font.pixelSize: 12
                         font.weight: Font.DemiBold
                     }
 
                     MouseArea {
-                        id: actionMouse
+                        id: buttonMouse
 
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: actionButton.modelData.invoke()
+                        onClicked: button.modelData.invoke()
                     }
                 }
             }
+        }
+    }
+
+    Rectangle {
+        x: card.width - width - 12
+        y: mark.y
+        width: 24
+        height: 24
+        radius: 8
+        color: closeMouse.containsMouse ? Look.hover : "transparent"
+
+        Text {
+            anchors.centerIn: parent
+            text: String.fromCodePoint(0xF0156)
+            color: closeMouse.containsMouse ? Look.text : Look.subdued
+            font.family: Look.font
+            font.pixelSize: 13
+        }
+
+        MouseArea {
+            id: closeMouse
+
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: card.closeRequested()
         }
     }
 }

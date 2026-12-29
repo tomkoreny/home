@@ -232,64 +232,52 @@ let
     text = "#cdd6f4";
     subdued = "#a6adc8";
   };
-  shell = pkgs.replaceVars ./shell.qml (
-    (builtins.removeAttrs themeVars [
-      "accentSurface"
-      "border"
-      "cardSurface"
-      "fontFamily"
-      "surface"
-    ])
-    // {
-      outputs = builtins.toJSON cfg.outputs;
-      primaryOutput = builtins.toJSON cfg.primaryOutput;
-      videoStatusOutput = builtins.toJSON cfg.videoStatusOutput;
-      headsetFallbackSink = builtins.toJSON cfg.headsetFallbackSink;
-      workTasksEnabled = builtins.toJSON backends.workTasks.enable;
-      workProviderLabel = builtins.toJSON backends.workTasks.label;
-      herdr = lib.getExe herdrPackage;
-      hyprctl = lib.getExe' config.wayland.windowManager.hyprland.package "hyprctl";
-      omp = lib.getExe config.programs.omp.package;
-      qs = "${pkgs.quickshell}/bin/qs";
-    }
-  );
+  # The popups lie on the same sheet of glass as the panels (Look.qml), in Qt's
+  # #AARRGGBB.
+  glassVars = themeVars // {
+    border = "#24e3e8fb";
+    muted = "#ff97b2";
+    subdued = "#b4bcdc";
+    surface = "#1ae3e8fb";
+    text = "#e3e8fb";
+  };
+  sheet = "#d1141222";
+  shell = pkgs.replaceVars ./shell.qml {
+    outputs = builtins.toJSON cfg.outputs;
+    primaryOutput = builtins.toJSON cfg.primaryOutput;
+    videoStatusOutput = builtins.toJSON cfg.videoStatusOutput;
+    headsetFallbackSink = builtins.toJSON cfg.headsetFallbackSink;
+    workTasksEnabled = builtins.toJSON backends.workTasks.enable;
+    workProviderLabel = builtins.toJSON backends.workTasks.label;
+    herdr = lib.getExe herdrPackage;
+    hyprctl = lib.getExe' config.wayland.windowManager.hyprland.package "hyprctl";
+    omp = lib.getExe config.programs.omp.package;
+    qs = "${pkgs.quickshell}/bin/qs";
+  };
   videoBarPolicy = pkgs.replaceVars ./VideoBarPolicy.qml {
     aspectController = lib.getExe' aspectTiling "hyprland-aspect-tiling";
   };
-  desktopBar = pkgs.replaceVars ./DesktopBar.qml (
-    (builtins.removeAttrs themeVars [
-      "accentSurface"
-      "cardSurface"
-    ])
-    // {
-      workProviderLabel = builtins.toJSON backends.workTasks.label;
-      qs = "${pkgs.quickshell}/bin/qs";
-    }
-  );
-  workspaceStrip = pkgs.replaceVars ./WorkspaceStrip.qml (
-    builtins.removeAttrs themeVars [
-      "cardSurface"
-      "muted"
-      "text"
-    ]
-  );
-  aiUsageIndicator = pkgs.replaceVars ./AiUsageIndicator.qml (
-    (builtins.removeAttrs themeVars [
-      "accent"
-      "accentSurface"
-      "border"
-      "cardSurface"
-      "subdued"
-      "surface"
-      "text"
-    ])
-    // {
-      anthropicLogo = "${providerLogos}/anthropic.svg";
-      openaiLogo = "${providerLogos}/openai.svg";
-    }
-  );
+  look = pkgs.replaceVars ./Look.qml { inherit (themeVars) accent fontFamily; };
+  desktopBar = pkgs.replaceVars ./DesktopBar.qml {
+    workProviderLabel = builtins.toJSON backends.workTasks.label;
+    qs = "${pkgs.quickshell}/bin/qs";
+  };
+  workspaceStrip = pkgs.replaceVars ./WorkspaceStrip.qml {
+    # Window classes, where the launcher's list has desktop entries.
+    appIcons = builtins.toJSON (
+      appIcons
+      // {
+        "cc.etke.komai" = ./icons/komai.svg;
+        "helium" = ./icons/helium.svg;
+      }
+    );
+  };
+  aiUsageIndicator = pkgs.replaceVars ./AiUsageIndicator.qml {
+    anthropicLogo = "${providerLogos}/anthropic.svg";
+    openaiLogo = "${providerLogos}/openai.svg";
+  };
   hoverPopover = pkgs.replaceVars ./HoverPopover.qml (
-    (builtins.removeAttrs themeVars [
+    (builtins.removeAttrs glassVars [
       "accentSurface"
       "cardSurface"
       "muted"
@@ -297,7 +285,7 @@ let
       "surface"
     ])
     // {
-      opaqueSurface = "#181825";
+      opaqueSurface = sheet;
     }
   );
   trayIcon = pkgs.replaceVars ./TrayIcon.qml {
@@ -308,10 +296,13 @@ let
     inherit fontFamily;
   };
   trayMenu = pkgs.replaceVars ./TrayMenu.qml (
-    builtins.removeAttrs themeVars [
+    (builtins.removeAttrs glassVars [
       "cardSurface"
       "muted"
-    ]
+    ])
+    // {
+      surface = sheet;
+    }
   );
   launcher = pkgs.replaceVars ./Launcher.qml (
     (builtins.removeAttrs themeVars [ "muted" ])
@@ -337,26 +328,25 @@ let
     timerSound = "${pkgs.sound-theme-freedesktop}/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga";
   };
   volumePopup = pkgs.replaceVars ./VolumePopup.qml (
-    (builtins.removeAttrs themeVars [ "cardSurface" ])
+    (builtins.removeAttrs glassVars [ "cardSurface" ])
     // {
-      opaqueSurface = "#181825";
+      opaqueSurface = sheet;
       pavucontrol = lib.getExe pkgs.pavucontrol;
     }
   );
   headsetSettingsPopup = pkgs.replaceVars ./HeadsetSettingsPopup.qml (
-    (builtins.removeAttrs themeVars [ "cardSurface" ])
+    (builtins.removeAttrs glassVars [ "cardSurface" ])
     // {
-      opaqueSurface = "#181825";
+      opaqueSurface = sheet;
     }
   );
   barPanel = pkgs.replaceVars ./BarPanel.qml (
-    (builtins.removeAttrs themeVars [
+    (builtins.removeAttrs glassVars [
       "cardSurface"
       "surface"
     ])
     // {
-      opaqueSurface = "#181825";
-      field = "#313244";
+      field = "#1ae3e8fb";
       barPanels = lib.getExe backends.helpers.panels;
     }
   );
@@ -382,8 +372,18 @@ let
   agentService = pkgs.replaceVars ./AgentService.qml {
     barPanels = lib.getExe backends.helpers.panels;
   };
-  systemUsageIndicator = pkgs.replaceVars ./SystemUsageIndicator.qml {
-    inherit (themeVars) fontFamily muted text;
+  appointmentService = pkgs.replaceVars ./AppointmentService.qml {
+    barPanels = lib.getExe backends.helpers.panels;
+  };
+  homelabAlertService = pkgs.replaceVars ./HomelabAlertService.qml {
+    barPanels = lib.getExe backends.helpers.panels;
+  };
+  connectionService = pkgs.replaceVars ./ConnectionService.qml {
+    ping = lib.getExe' pkgs.iputils "ping";
+    ip = lib.getExe' pkgs.iproute2 "ip";
+  };
+  weatherService = pkgs.replaceVars ./WeatherService.qml {
+    weatherFile = "${config.xdg.cacheHome}/bar-backends/weather.json";
   };
   todoService = pkgs.replaceVars ./TodoService.qml {
     todoHelper = lib.getExe backends.helpers.notion;
@@ -408,13 +408,6 @@ let
     xdgOpen = lib.getExe' pkgs.xdg-utils "xdg-open";
   };
   workTaskManager = pkgs.replaceVars ./WorkTaskManager.qml themeVars;
-  notificationCard = pkgs.replaceVars ./NotificationCard.qml themeVars;
-  notifications = pkgs.replaceVars ./Notifications.qml (
-    builtins.removeAttrs themeVars [
-      "cardSurface"
-      "muted"
-    ]
-  );
 in
 {
   options.tomkoreny.quickshell-bar = {
@@ -484,15 +477,15 @@ in
       "quickshell/tom-bar/OverlayController.qml".source = ./OverlayController.qml;
       "quickshell/tom-bar/Launcher.qml".source = launcher;
       "quickshell/tom-bar/LauncherData.qml".source = launcherData;
-      "quickshell/tom-bar/NotificationCard.qml".source = notificationCard;
-      "quickshell/tom-bar/Notifications.qml".source = notifications;
+      "quickshell/tom-bar/NotificationCard.qml".source = ./NotificationCard.qml;
+      "quickshell/tom-bar/Notifications.qml".source = ./Notifications.qml;
       "quickshell/tom-bar/TimerService.qml".source = timerService;
       "quickshell/tom-bar/HeadsetService.qml".source = headsetService;
       "quickshell/tom-bar/HeadsetAudioSwitch.qml".source = ./HeadsetAudioSwitch.qml;
       "quickshell/tom-bar/HeadsetDisplayFeed.qml".source = ./HeadsetDisplayFeed.qml;
       "quickshell/tom-bar/UnitStatusService.qml".source = unitStatusService;
       "quickshell/tom-bar/SystemUsageService.qml".source = systemUsageService;
-      "quickshell/tom-bar/SystemUsageIndicator.qml".source = systemUsageIndicator;
+      "quickshell/tom-bar/SystemUsageIndicator.qml".source = ./SystemUsageIndicator.qml;
       "quickshell/tom-bar/AgentService.qml".source = agentService;
       "quickshell/tom-bar/BarPanel.qml".source = barPanel;
       "quickshell/tom-bar/HeadsetSettingsPopup.qml".source = headsetSettingsPopup;
@@ -502,6 +495,26 @@ in
       "quickshell/tom-bar/TodoManager.qml".source = todoManager;
       "quickshell/tom-bar/WorkTaskService.qml".source = workTaskService;
       "quickshell/tom-bar/WorkTaskManager.qml".source = workTaskManager;
+      "quickshell/tom-bar/AgentDots.qml".source = ./AgentDots.qml;
+      "quickshell/tom-bar/AlertPill.qml".source = ./AlertPill.qml;
+      "quickshell/tom-bar/AppointmentService.qml".source = appointmentService;
+      "quickshell/tom-bar/Capsule.qml".source = ./Capsule.qml;
+      "quickshell/tom-bar/CapsuleButton.qml".source = ./CapsuleButton.qml;
+      "quickshell/tom-bar/CaptureService.qml".source = ./CaptureService.qml;
+      "quickshell/tom-bar/CentreIsland.qml".source = ./CentreIsland.qml;
+      "quickshell/tom-bar/ConnectionService.qml".source = connectionService;
+      "quickshell/tom-bar/Gauge.qml".source = ./Gauge.qml;
+      "quickshell/tom-bar/GraphicsCardService.qml".source = ./GraphicsCardService.qml;
+      "quickshell/tom-bar/HomelabAlertService.qml".source = homelabAlertService;
+      "quickshell/tom-bar/Look.qml".source = look;
+      "quickshell/tom-bar/MediaService.qml".source = ./MediaService.qml;
+      "quickshell/tom-bar/NotificationHistory.qml".source = ./NotificationHistory.qml;
+      "quickshell/tom-bar/Pulse.qml".source = ./Pulse.qml;
+      "quickshell/tom-bar/PulseHold.qml".source = ./PulseHold.qml;
+      "quickshell/tom-bar/RollingText.qml".source = ./RollingText.qml;
+      "quickshell/tom-bar/ShapeOrNumber.qml".source = ./ShapeOrNumber.qml;
+      "quickshell/tom-bar/UnreadService.qml".source = ./UnreadService.qml;
+      "quickshell/tom-bar/WeatherService.qml".source = weatherService;
     };
 
     systemd.user.services.quickshell-bar = {

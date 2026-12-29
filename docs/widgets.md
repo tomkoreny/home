@@ -2,14 +2,15 @@
 
 # Desktop widgets
 
-The desktop shell is split into two Quickshell configurations:
+The desktop shell is split into three Quickshell configurations:
 
 - `tom-bar` provides the multi-monitor bar, launcher, timers, Notion tasks,
   work tasks, and notifications.
 - `tom-osd` provides volume and brightness indicators, the media popup, and the
   session menu.
+- `tom-sky` draws the [wallpaper](#wallpaper).
 
-Both are Linux-only Home Manager modules. The data helpers behind the timers,
+All are Linux-only Home Manager modules. The data helpers behind the timers,
 Notion tasks, and work tasks live in `modules/home/bar-backends/` and are
 shared with the macOS bar (see [macOS bar](#macos-bar)). Shared colours and
 fonts come from `lib/common/default.nix`; see [theming.md](theming.md) before
@@ -22,7 +23,7 @@ adding another hard-coded visual convention.
 | Application launcher | `Super + R` | `Launcher.qml`, `LauncherData.qml` |
 | AI launcher | `Super + A` or `? question` | `Launcher.qml`, `LauncherData.qml` |
 | Agents | `Super + H` or click π in the bar | `BarPanel.qml`, `AgentService.qml`, `bar-backends/panels.py` |
-| Calendar | `Super + K` or click the clock in the bar | `BarPanel.qml`, `bar-backends/calendar-evolution.py` |
+| Calendar, weather, and past notifications | `Super + K` or click the centre of the bar | `BarPanel.qml`, `NotificationHistory.qml`, `bar-backends/calendar-evolution.py`, `bar-backends/weather.py` |
 | Herdr panes | `h query` in the launcher | `Launcher.qml`, `LauncherData.qml` |
 | Cameras | `Super + U` or `cam query` | `Launcher.qml`, `LauncherData.qml` |
 | Clipboard history | `Super + Shift + V` or `clip query` | `Launcher.qml`, `LauncherData.qml` |
@@ -31,7 +32,7 @@ adding another hard-coded visual convention.
 | Notion task manager | `Super + T` | `TodoManager.qml`, `notion-todos.py` |
 | Direct task capture | `Super + Shift + T` | `TodoManager.qml`, `notion-todos.py` |
 | Work task manager | `Super + W` | `WorkTaskManager.qml`, `WorkTaskService.qml`, `work-tasks.py`, `mantis_tasks.py` |
-| Notification centre | `Super + N` or click the bell | `Notifications.qml`, `NotificationCard.qml` |
+| Notification centre | `Super + N` or click the centre of the bar | `CentreIsland.qml`, `NotificationHistory.qml`, `Notifications.qml` |
 | Sound popover | Click the volume in the bar | `VolumePopup.qml` |
 | Arctis headset settings | Click the headset battery icons in the bar | `HeadsetSettingsPopup.qml`, `HeadsetService.qml`, `arctis.py` |
 | Session menu | `Super + Escape` or click the power icon | `modules/home/quickshell-osd/shell.qml` |
@@ -52,32 +53,57 @@ connector listed in `tomkoreny.quickshell-bar.outputs`.
 ### Workspace island
 
 Every configured output gets a workspace island on the left. It shows only the
-positive-numbered Hyprland workspaces assigned to that monitor. Click a number
-to activate it.
+positive-numbered Hyprland workspaces assigned to that monitor, each with the
+logos of the programs on it. A dot on a logo means unread messages there. Click a
+workspace to activate it.
 
 When a workspace contains exactly one window, the bar uses a black background
-and removes the floating-island treatment. With zero or multiple windows, the
-bar remains transparent around the two islands.
+and removes the capsules. With zero or multiple windows, the bar remains
+transparent around frosted glass capsules. The glass is Hyprland's blur, which
+`main.lua` turns on for the bar's layers only and off for every window.
+
+### Centre
+
+The middle of `primaryOutput` shows the date and time. While the Arctis base
+answers, its OLED shows both and only a small bell stays here. An appointment
+about to start takes the place of the date. A new notification grows out of this
+capsule (see [Notifications](#notifications)). Click it to open the calendar
+panel, or an announced appointment to join its call, where a right click still
+opens the panel. Middle-click to toggle seconds; hover for the full date.
 
 ### Primary status island
 
-Only `primaryOutput` gets the right-hand status island. Its items are ordered as
-follows:
+Only `primaryOutput` gets the right-hand status capsules; while a video fills
+that screen they move to a side one. Levels and activity are drawn as small
+shapes and task counts as numbers. Opening an item's panel shows its exact
+numbers, and `qs -c tom-bar ipc call panel numbers` keeps all of them on until it
+is called again. When the row would run into the centre, warnings shrink to their
+sign first, and then the tray folds behind a button.
+
+The items are ordered as follows:
 
 | Widget | Display | Interaction |
 | --- | --- | --- |
+| Connection | `Offline`, `Slow`, or `VPN down` after three bad samples in a row; hidden otherwise | Click for the latency and the state of each VPN, which is read from the local routes and does not show whether the peer answers. |
+| Homelab | A warning while a critical alert fires; hidden otherwise | Click for every firing alert; one opens in Grafana. |
 | NixOS upgrade | Red `upgrade` when the last hourly auto-upgrade failed, or `no upgrade` when none has finished for 24 hours or no status record exists three hours after boot; hidden otherwise | Click to open its panel, which leads to the `nixos-upgrade.service` journal; hover for the first Nix error, the revision the run was for, and the time of the last successful upgrade. |
 | Desktop backup | Red `backup` when the last nightly restic backup failed, or `no backup` when none has finished for 50 hours; hidden otherwise | Click to open its panel, which leads to the `restic-backups-desktop.service` journal; hover for the first error and the time of the last successful backup. |
-| Herdr | Working-agent count and blocked count across the Herdr TUI, the Herdr app, and Tern | Lights up for five seconds when an agent finishes while nobody is looking at it. Click to open the agents panel; hover for how many are in each state. |
-| Timers | Remaining time for the next running timer and `+N` for additional timers | Click to open the timers panel. |
-| AI limits | OpenAI Codex weekly limit and Claude five-hour/weekly limits, including compact reset times; one the provider does not report is left out | Click to open the limits panel, whose refresh button invalidates OMP usage; hover for every reported limit and exact reset time. |
+| Herdr | A dot for each working and each blocked agent across the Herdr TUI, the Herdr app, and Tern | Lights up for five seconds when an agent finishes while nobody is looking at it. Click to open the agents panel; hover for how many are in each state. |
+| Timers | A ring and the remaining time of the next timer; hidden without one, when `timer 20m pasta` in the launcher still adds one | Click to open the timers panel. |
+| AI limits | What is left of the OpenAI Codex and Claude limits as a level each, with a notch for how much of the period is left; one the provider does not report is left out | Click to open the limits panel, whose refresh button invalidates OMP usage; hover for every reported limit and exact reset time. |
 | Notion tasks | Today count and, when non-zero, overdue count | Click to open the tasks panel; hover for freshness or cache errors. |
 | Work tasks | Briefcase and actionable assigned count; hidden at zero | Click to open the work tasks panel; hover for provider and freshness. |
+| System | A graph of the processor and a level for the memory | Click for both in numbers and for the graphics card. |
+| Playing | Cover and progress of what is playing; hidden otherwise | Click to pause or go on; middle-click to skip; hover for the title and artist. |
 | Audio | PipeWire default-sink volume and mute state, then the Arctis headset battery while the headset is on and the spare battery charging in its base | Click the volume to open the sound popover; middle-click to toggle mute; click a battery to open the Arctis settings; hover for the volume and both batteries. |
+| In use | An orange dot while a program uses the microphone or the screen is shared; hidden otherwise | Hover for which program; click to open the sound popover. |
 | System tray | Quickshell system-tray items | Left click activates, middle click performs secondary activation, and right click opens the nested menu. |
-| Clock | Time and abbreviated date; hidden while the Arctis base answers, because its OLED shows the clock | Click to open the calendar panel; middle-click to toggle seconds; hover for the full date. |
-| Notifications | Bell/DND state and unread badge | Click to open the notification centre. |
 | Session | Power glyph | Click to open the session menu. |
+
+Everything that moves on its own follows the slow clock in `Pulse.qml`. An
+ordinary QML animation that never ends redraws the bar at the screen's own rate,
+and each redraw makes Hyprland compose that screen again, which costs more than
+the bar.
 
 Herdr and Tern are sampled every two seconds by one `bar-panels watch`, which
 `AgentService.qml` keeps running. Tern's count includes agents on other machines
@@ -123,7 +149,7 @@ that description with the same sizes. Change the two together.
 | AI limits | every limit of every account with what is left and when it resets | refresh runs `omp usage invalidate` |
 | Notion tasks | overdue tasks, today's, those of the next seven days, and those completed today from this machine | the field adds a task (see [Capture](#capture) for its tokens); the checkbox completes or reopens; the title opens Notion |
 | work tasks | actionable tasks with their status | the title opens the issue; refresh |
-| clock | a month, with a dot under each day that has events, and the events of the next two weeks | a day lists its own events, and picking it again or the month's name goes back; an event with a video call opens the call |
+| clock | a month, with a dot under each day that has events, and the events of the next two weeks; on Linux also the weather and past notifications | a day lists its own events, and picking it again or the month's name goes back; an event with a video call opens the call |
 | upgrade, backup | age, revision, first error line, and last success of the unit | runs the unit again, or opens its log |
 
 The search in the agents panel ignores case and diacritics. `Down` and `Up`, or
@@ -148,6 +174,13 @@ month to six months after this one, to `~/.cache/bar-backends/calendar.json`:
   System Settings, Privacy & Security, Calendars. It asks again when the program
   itself changes, which is why it is separate from `bar-panel`. Its log is
   `~/Library/Logs/bar-calendar.log`.
+
+#### Weather
+
+On Linux `bar-weather.timer` runs `weather.py` every 15 minutes, which writes the
+weather in Prague from [Open-Meteo](https://open-meteo.com/) to
+`~/.cache/bar-backends/weather.json` for the calendar panel and the wallpaper.
+Its licence, CC BY 4.0, asks for a link where the data is shown; the panel has it.
 
 #### Data
 
@@ -469,20 +502,41 @@ nix shell --impure --expr 'with import <nixpkgs> {}; python3.withPackages (p: [ 
 Quickshell is the notification server while the bar module is enabled; with the
 module disabled, this configuration runs no notification server.
 
-Normal banners appear at the top right of the primary output for seven seconds.
-Hover pauses that timeout. Critical banners remain until dismissed, and up to
-five banners may be visible at once.
+A notification grows out of the centre of the bar on the primary output and stays
+for seven seconds. Hover pauses that timeout. Critical ones remain until
+dismissed.
 
-The notification centre retains up to 50 entries in memory. Opening it marks all
-entries read and hides outstanding banners. It provides:
+The notification centre is the part of the calendar panel beside the month. It
+retains up to 50 entries in memory. Opening it marks all entries read. It
+provides:
 
 - the notification's default action by clicking its card;
 - per-card dismissal;
 - **Clear all**;
-- **DND**, which suppresses normal banners but still allows critical banners;
+- **DND**, which suppresses normal notifications but still allows critical ones;
 - `Escape` or a click outside the panel to close.
 
-The bar badge is the unread count, not the total retained history count.
+The badge in the centre is the unread count, not the total retained history
+count.
+
+## Wallpaper
+
+`modules/home/sky-wallpaper/` draws one landscape across the three monitors as
+the Quickshell process `tom-sky`, run by `quickshell-sky.service`.
+`tomkoreny.sky-wallpaper.outputs` says which part goes on which connector. The
+light follows the real height of the sun over Prague, and clouds, rain, snow, fog,
+storms, and wind follow the [weather](#weather).
+
+Petals, rain, and snow move only on an empty workspace, and nothing is drawn on a
+monitor that one window fills or that is off. hyprpaper stays behind it with the
+still picture for when it is not running.
+
+```bash
+qs -c tom-sky ipc call sky status
+qs -c tom-sky ipc call sky preview rain 1320   # rain at 22:00
+qs -c tom-sky ipc call sky live                # back to the real sky
+qs -c tom-sky ipc call sky setReducedMotion true
+```
 
 ## OSD and session overlays
 
@@ -682,7 +736,14 @@ does not prove QML interaction, monitor placement, focus, or compositor input.
 | `modules/home/bar-backends/calendar-macos.m` | Events of the Mac's calendars for the clock panel (`bar-calendar`, macOS). |
 | `modules/home/quickshell-bar/AgentService.qml` | Agents of both Herdrs and Tern, from `bar-panels watch`. |
 | `modules/home/quickshell-bar/default.nix` | Home Manager options, substitutions, installed QML, and `quickshell-bar.service`. |
-| `modules/home/quickshell-bar/shell.qml` | Bar windows, status widgets, component wiring, and `tom-bar` IPC. |
+| `modules/home/quickshell-bar/shell.qml` | Services, component wiring, and `tom-bar` IPC. |
+| `modules/home/quickshell-bar/DesktopBar.qml` | The bar's window: which capsules it shows, their order, and how they fold. |
+| `modules/home/quickshell-bar/CentreIsland.qml` | Date, time, and the next appointment, and the notifications that grow out of them. |
+| `modules/home/quickshell-bar/WorkspaceStrip.qml` | Workspaces with program logos and unread dots. |
+| `modules/home/quickshell-bar/Look.qml` | The bar's colours, by whether it is light behind it. |
+| `modules/home/quickshell-bar/Pulse.qml` | The slow clock for everything that moves on its own. |
+| `modules/home/bar-backends/weather.py` | Weather for the calendar panel and the wallpaper (`bar-weather`, Linux). |
+| `modules/home/sky-wallpaper/` | The wallpaper: scenes, shaders, and `quickshell-sky.service`. |
 | `modules/home/quickshell-bar/Launcher.qml` | Launcher presentation, mode selection, ranking, keyboard behavior, calculator/converter UI. |
 | `modules/home/quickshell-bar/LauncherData.qml` | Clipboard, Herdr, camera, and AI provider processes. |
 | `modules/home/quickshell-bar/TimerService.qml` | Timer queue, ticking, expiry notification, and sound. |
@@ -702,8 +763,9 @@ does not prove QML interaction, monitor placement, focus, or compositor input.
 | `modules/home/quickshell-bar/WorkTaskManager.qml` | Focused work manager, local search, status filter, and workflow action menus. |
 | `modules/home/bar-backends/work-tasks.py` | Provider-neutral CLI, atomic snapshot/baseline, and serialized refreshes/writes. |
 | `modules/home/bar-backends/mantis_tasks.py` | Mantis REST identity, pagination, workflow/access metadata, ranking, and guarded status-only PATCH. |
-| `modules/home/quickshell-bar/Notifications.qml` | Notification server, banners, history, DND, and centre. |
-| `modules/home/quickshell-bar/NotificationCard.qml` | Shared banner/history card presentation and actions. |
+| `modules/home/quickshell-bar/Notifications.qml` | Notification server, history, and DND. |
+| `modules/home/quickshell-bar/NotificationHistory.qml` | The notification centre in the calendar panel. |
+| `modules/home/quickshell-bar/NotificationCard.qml` | One notification with its actions, in the centre and in the history. |
 | `modules/home/quickshell-osd/default.nix` | OSD options, `desktop-osd`, and `quickshell-osd.service`. |
 | `modules/home/quickshell-osd/shell.qml` | Volume, brightness, media, and session overlays plus `tom-osd` IPC. |
 | `modules/home/sketchybar/default.nix` | macOS `tomkoreny.sketchybar` module: plugin substitutions, rasterised provider logos, the panel program, launchd agents, menu bar auto-hide. |

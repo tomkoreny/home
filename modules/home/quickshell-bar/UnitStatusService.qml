@@ -42,6 +42,8 @@ Scope {
     readonly property bool stale: known && now - finishedAt > staleSeconds
     readonly property bool unreported: !known && missingGraceSeconds > 0 && bootedAt > 0 && now - bootedAt > missingGraceSeconds
     readonly property bool needsAttention: failed || stale || unreported
+    // The words on the bar item; the last two cases both read `no <label>`.
+    readonly property string text: failed ? label : `no ${label}`
 
     function age(seconds: real): string {
         if (seconds <= 0)

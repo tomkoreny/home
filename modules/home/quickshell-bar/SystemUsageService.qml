@@ -3,12 +3,14 @@ import Quickshell.Io
 import QtQuick
 
 // CPU and memory use of the whole machine, read from /proc every two seconds.
-// Which programs account for it is only worked out while `watching` (the bar
-// item is hovered): that walks every process, about 150 ms of work each time.
+// Which programs account for it is only worked out while `watching` (the panel
+// is open): that walks every process, about 150 ms of work each time.
 Scope {
     id: root
 
     property bool watching: false
+    // After each reading, also when the numbers are the same as before.
+    signal sampled
 
     property int cpuPercent: 0
     property int memoryPercent: 0
@@ -46,6 +48,7 @@ Scope {
         memoryTotalKib = memory.MemTotal;
         memoryUsedKib = memory.MemTotal - (memory.MemAvailable ?? 0);
         memoryPercent = Math.round(100 * memoryUsedKib / memoryTotalKib);
+        sampled();
         swapUsedKib = (memory.SwapTotal ?? 0) - (memory.SwapFree ?? 0);
     }
 
@@ -67,24 +70,34 @@ Scope {
         return program.count > 1 ? `${program.name} ×${program.count}` : program.name;
     }
 
-    function tooltip(): string {
-        const lines = [
-            `CPU ${cpuPercent}%`,
-            `Memory ${size(memoryUsedKib)} of ${size(memoryTotalKib)}`
-                + (swapUsedKib >= 102400 ? ` · swap ${size(swapUsedKib)}` : "")
+    // The panel behind the bar item (BarPanel.qml draws it). `card` is the
+    // GraphicsCardService, read only while the panel is open.
+    function panel(card: var): var {
+        const figure = (id, title, fraction, meta, detail) => ({
+            id: id, title: title, fraction: Math.max(0, Math.min(1, fraction)), meta: meta, detail: detail,
+            tone: fraction >= 0.9 ? "muted" : "accent"
+        });
+        const swap = swapUsedKib >= 102400 ? `, and ${size(swapUsedKib)} of swap` : "";
+        const rows = [
+            figure("cpu", "Processor", cpuPercent / 100, `${cpuPercent}%`, ""),
+            figure("memory", "Memory", memoryPercent / 100, `${memoryPercent}%`, `${size(memoryUsedKib)} of ${size(memoryTotalKib)}${swap}`)
         ];
-        if (topMemory.length > 0) {
-            lines.push("", "Most memory");
-            for (const program of topMemory)
-                lines.push(`${label(program)} · ${size(program.kib)}`);
-        }
-        if (topCpu.length > 0) {
-            lines.push("", "Most CPU · 100% is one core");
-            for (const program of topCpu)
-                lines.push(`${label(program)} · ${program.percent}%`);
-        }
-        lines.push("", "Click to open htop");
-        return lines.join("\n");
+        if (card.memoryTotalMib > 0)
+            rows.push(figure("graphics", "Graphics card", card.percent / 100, `${card.percent}%, ${card.temperature} °C`,
+                `${size(card.memoryUsedMib * 1024)} of ${size(card.memoryTotalMib * 1024)}, ${Math.round(card.watts)} W`));
+        const programs = (title, list, note, text) => ({
+            title: title, note: note,
+            rows: list.slice(0, 4).map(program => ({ id: `${title} ${program.name}`, title: label(program), meta: text(program), tone: "subdued" }))
+        });
+        return {
+            title: "This computer",
+            sections: [
+                { rows: rows },
+                programs("Most processor", topCpu, "100% is one core", program => `${program.percent}%`),
+                programs("Most memory", topMemory, "", program => size(program.kib)),
+                { rows: [{ id: "htop", icon: String.fromCodePoint(0xF018D), title: "Open htop", command: ["system", "htop"], closes: true }] }
+            ].filter(section => section.rows.length > 0)
+        };
     }
 
     function openMonitor(): void {

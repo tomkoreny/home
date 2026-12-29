@@ -2,15 +2,16 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
 import QtQuick
+import QtQuick.Effects
+import QtQuick.Shapes
 
 PanelWindow {
     id: bar
+
     required property var shellRoot
     required property var clockService
-    required property var notificationService
     required property var headsetService
-    required property var upgradeStatusService
-    required property var backupStatusService
+    required property var warningServices // [{ id, service }], the units and links that can fail
     required property var overlayController
     required property var panelController
     required property var agentService
@@ -20,6 +21,9 @@ PanelWindow {
     required property var todoService
     required property var workService
     required property var usageService
+    required property var captureService
+    required property var mediaService
+    required property var unreadService
 
     required property var modelData
     readonly property var displayMonitor: Hyprland.monitors.values.find(monitor => monitor.name === modelData.name) ?? null
@@ -38,21 +42,56 @@ PanelWindow {
     readonly property bool primary: modelData.name === shellRoot.primaryOutput
     readonly property bool statusHost: modelData.name === shellRoot.statusOutput
     readonly property bool videoHidden: primary && shellRoot.videoMode
+    // A portrait screen, which hosts the status while a video fills the OLED,
+    // has no room for a centre capsule or the machine's figures.
+    readonly property bool compact: width < 1700
+    // Whether anyone can see this bar move.
+    readonly property bool live: statusHost && visible && (displayMonitor?.lastIpcObject.dpmsStatus ?? true)
+
+    // How much of the row is folded away to keep it clear of the centre: 1
+    // leaves only the signs of the warnings, whose words are in their tooltips
+    // and panels, and 2 also puts the tray behind a button.
+    property int fold: 0
+    property bool trayOpen: false
+    readonly property real room: compact ? width - workspaceIsland.width - 24 : width / 2 - 126
+
+    // Judged once the widths have settled, from what the row would need with
+    // nothing folded, so that folding does not undo itself.
+    function refit(): void {
+        let words = 0;
+        for (let index = 0; index < warnings.count; ++index)
+            words += warnings.itemAt(index)?.wordsWidth ?? 0;
+        const trayWidth = Math.max(0, tray.implicitWidth - 40);
+        const whole = statusRow.width + (fold > 0 ? words : 0) + (fold > 1 && !trayOpen ? trayWidth : 0);
+        fold = whole <= room ? 0 : whole - words <= room ? 1 : 2;
+    }
+
+    Timer {
+        id: refitSoon
+        interval: 420
+        running: bar.statusHost
+        onTriggered: bar.refit()
+    }
+    onRoomChanged: refitSoon.restart()
+
+    function numbers(widget: string): bool {
+        return shellRoot.numbersAlways || panelController.isOpen(widget);
+    }
 
     function updatePopupAnchors(): void {
         if (!statusHost)
             return;
         shellRoot.panelAnchors = {
-            herdr: herdrHost,
-            timers: timerHost,
-            ai: aiHost,
-            todos: todoHost,
-            work: workIndicator,
-            clock: barClock,
-            fallback: statusIsland
+            herdr: agentsButton,
+            timers: timersButton,
+            ai: aiButton,
+            todos: todosButton,
+            work: workButton,
+            system: systemButton,
+            fallback: statusRow
         };
-        shellRoot.headsetAnchor = headsetBatteries;
-        shellRoot.volumeAnchor = volumeText;
+        shellRoot.headsetAnchor = headsetButton;
+        shellRoot.volumeAnchor = volumeButton;
     }
     onStatusHostChanged: updatePopupAnchors()
     Component.onCompleted: updatePopupAnchors()
@@ -78,547 +117,534 @@ PanelWindow {
             radius: workspaceIsland.radius
         }
         Region {
-            item: statusIsland.visible ? statusIsland : null
-            radius: statusIsland.radius
+            item: statusRow.visible ? statusRow : null
+        }
+    }
+
+    component Glyph: Text {
+        anchors.verticalCenter: parent?.verticalCenter
+        font.family: Look.font
+        font.pixelSize: 13
+        font.weight: Font.DemiBold
+    }
+
+    component Label: Text {
+        anchors.verticalCenter: parent?.verticalCenter
+        color: Look.text
+        font.family: Look.font
+        font.pixelSize: 12
+        font.weight: Font.DemiBold
+    }
+
+    // A battery with a level from 0 to 1.
+    component Battery: Item {
+        id: battery
+
+        property real level: 0
+        property color hue: Look.sound
+        property bool charging: false
+
+        width: 22
+        height: 12
+        anchors.verticalCenter: parent?.verticalCenter
+
+        Rectangle {
+            width: 19
+            height: 12
+            radius: 3.5
+            color: "transparent"
+            border.width: 1.2
+            border.color: Look.tint(battery.hue, 0.6)
+
+            Rectangle {
+                x: 2.5
+                y: 2.5
+                width: Math.max(0, 14 * battery.level)
+                height: 7
+                radius: 1.5
+                color: battery.hue
+                opacity: battery.charging ? 0.55 : 1
+
+                Behavior on width {
+                    NumberAnimation { duration: 600; easing.type: Easing.OutQuint }
+                }
+            }
+        }
+
+        Rectangle {
+            x: 20
+            anchors.verticalCenter: parent.verticalCenter
+            width: 1.6
+            height: 4
+            radius: 0.8
+            color: Look.tint(battery.hue, 0.6)
         }
     }
 
     WorkspaceStrip {
         id: workspaceIsland
+
         bar: bar
+        unreadService: bar.unreadService
     }
-    Rectangle {
-        id: statusIsland
+
+    Row {
+        id: statusRow
 
         x: parent.width - width - 6
         y: 3
-        width: statusRow.implicitWidth + 12
         height: 30
-        radius: bar.singleWindowMode ? 0 : 8
+        spacing: 6
         visible: bar.statusHost
-        color: bar.singleWindowMode ? "transparent" : "@surface@"
-        border.width: bar.singleWindowMode ? 0 : 1
-        border.color: "@border@"
+        onWidthChanged: refitSoon.restart()
 
-        Row {
-            id: statusRow
+        // Things that have gone wrong. Each stays closed until its service
+        // needs attention.
+        Repeater {
+            id: warnings
 
-            anchors.centerIn: parent
-            height: 26
-            spacing: 3
+            model: bar.warningServices
 
-            // One indicator per watched unit. Each stays hidden until its unit
-            // fails or stops reporting, or, where the service sets a grace
-            // period, has not reported at all that long after boot; the last
-            // two both read `no <label>`.
-            Repeater {
-                model: [upgradeStatusService, backupStatusService]
+            Capsule {
+                id: warning
 
-                Row {
-                    id: attention
-                    required property var modelData
+                required property var modelData
+                readonly property real wordsWidth: shown ? words.implicitWidth + 6 : 0
 
-                    visible: modelData.needsAttention
-                    height: statusRow.height
-                    spacing: statusRow.spacing
+                flat: bar.singleWindowMode
+                shown: modelData.service.needsAttention
+                color: flat ? Look.tint(Look.alert, 0.18) : Qt.tint(Look.glass, Look.tint(Look.alert, 0.16))
+                border.width: 1
+                border.color: Look.tint(Look.alert, 0.55)
 
-                    Item {
-                        width: attentionText.implicitWidth + 12
-                        height: parent.height
+                CapsuleButton {
+                    open: bar.panelController.isOpen(warning.modelData.id)
+                    tooltip: [warning.modelData.service.panel.title].concat((warning.modelData.service.panel.lines ?? []).map(line => line.text)).join("\n")
+                    onClicked: bar.panelController.toggle(warning.modelData.id, this)
 
-                        Text {
-                            id: attentionText
-                            anchors.centerIn: parent
-                            text: attention.modelData.failed ? `󰀦 ${attention.modelData.label}` : `󰀦 no ${attention.modelData.label}`
-                            color: "@muted@"
-                            font.family: "@fontFamily@"
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
-                        }
-
-                        MouseArea {
-                            id: attentionMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: panelController.toggle(attention.modelData.label, attentionMouse)
-
-                            HoverPopover {
-                                anchorItem: attentionMouse
-                                hovered: attentionMouse.containsMouse && !panelController.isOpen(attention.modelData.label)
-                                text: [attention.modelData.panel.title].concat(attention.modelData.panel.lines.map(line => line.text)).join("\n")
-                                alignRight: true
-                            }
-                        }
+                    Glyph {
+                        text: String.fromCodePoint(0xF0026)
+                        color: Look.alert
                     }
-                    Rectangle {
-                        width: 1
-                        height: 16
-                        anchors.verticalCenter: parent.verticalCenter
-                        color: "@border@"
+                    Label {
+                        id: words
+
+                        visible: bar.fold === 0
+                        text: warning.modelData.service.text
+                        color: Look.alert
                     }
                 }
             }
+        }
 
-            Item {
-                id: herdrHost
+        Capsule {
+            flat: bar.singleWindowMode
 
-                width: herdrText.implicitWidth + 12
-                height: parent.height
+            CapsuleButton {
+                id: agentsButton
 
-                // Lit for a moment when an agent has finished.
-                Rectangle {
-                    id: agentHighlight
+                open: bar.panelController.isOpen("herdr")
+                tooltip: bar.agentService.summary
+                onClicked: bar.panelController.toggle("herdr", agentsButton)
 
-                    anchors.centerIn: parent
-                    width: parent.width
-                    height: 22
-                    radius: 6
-                    color: "@accent@"
-                    opacity: 0
-
-                    SequentialAnimation {
-                        id: agentFinished
-
-                        NumberAnimation { target: agentHighlight; property: "opacity"; to: 1; duration: 330; easing.type: Easing.InOutSine }
-                        PauseAnimation { duration: 5000 }
-                        NumberAnimation { target: agentHighlight; property: "opacity"; to: 0; duration: 330; easing.type: Easing.InOutSine }
-                    }
-
-                    Connections {
-                        target: agentService
-
-                        function onFinished(): void {
-                            agentFinished.restart();
-                        }
-                    }
-                }
-
-                Text {
-                    id: herdrText
-
-                    anchors.centerIn: parent
-                    text: agentService.counts === null ? "π –" : agentService.blocked > 0 ? `π ${agentService.working}  󰅖 ${agentService.blocked}` : `π ${agentService.working}`
-                    color: agentHighlight.opacity > 0.5 ? "#11111b" : agentService.blocked > 0 ? "@muted@" : agentService.working > 0 ? "@accent@" : "@subdued@"
-                    font.family: "@fontFamily@"
-                    font.pixelSize: 12
-                    font.weight: Font.DemiBold
-                }
-
-                MouseArea {
-                    id: herdrMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: panelController.toggle("herdr", herdrHost)
-
-                    HoverPopover {
-                        anchorItem: herdrMouse
-                        hovered: herdrMouse.containsMouse && !panelController.isOpen("herdr")
-                        text: agentService.summary
-                        alignRight: true
-                    }
-                }
-            }
-            Rectangle {
-                width: 1
-                height: 16
-                anchors.verticalCenter: parent.verticalCenter
-                color: "@border@"
-            }
-
-            Item {
-                id: timerHost
-
-                width: timerText.implicitWidth + 12
-                height: parent.height
-
-                Text {
-                    id: timerText
-
-                    anchors.centerIn: parent
-                    text: timerService.nextTimer ? `󰔛 ${timerService.formatRemaining(timerService.remaining(timerService.nextTimer))}${timerService.activeCount > 1 ? ` +${timerService.activeCount - 1}` : ""}` : "󰔛"
-                    color: timerService.nextTimer ? "@accent@" : "@subdued@"
-                    font.family: "@fontFamily@"
-                    font.pixelSize: 12
-                    font.weight: Font.DemiBold
-                }
-
-                MouseArea {
-                    id: timerMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: panelController.toggle("timers", timerHost)
-
-                    HoverPopover {
-                        anchorItem: timerMouse
-                        hovered: timerMouse.containsMouse && !panelController.isOpen("timers")
-                        text: timerService.nextTimer ? `${timerService.nextTimer.name} · ${timerService.formatRemaining(timerService.remaining(timerService.nextTimer))}` : "Create a timer"
-                        alignRight: true
-                    }
-                }
-            }
-
-            Rectangle {
-                width: 1
-                height: 16
-                anchors.verticalCenter: parent.verticalCenter
-                color: "@border@"
-            }
-
-            AiUsageIndicator {
-                id: aiHost
-
-                root: shellRoot
-                panelController: bar.panelController
-            }
-            Rectangle {
-                width: 1
-                height: 16
-                anchors.verticalCenter: parent.verticalCenter
-                color: "@border@"
-            }
-
-            Item {
-                id: todoHost
-
-                width: todoText.implicitWidth + 12
-                height: parent.height
-
-                Text {
-                    id: todoText
-
-                    anchors.centerIn: parent
-                    text: todoService.overdueCount > 0 ? `󰄬 ${todoService.todayCount}  󰅖 ${todoService.overdueCount}` : `󰄬 ${todoService.todayCount}`
-                    color: todoService.overdueCount > 0 ? "@muted@" : todoService.todayCount > 0 ? "@accent@" : "@subdued@"
-                    font.family: "@fontFamily@"
-                    font.pixelSize: 12
-                    font.weight: Font.DemiBold
-                }
-
-                MouseArea {
-                    id: todoMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: panelController.toggle("todos", todoHost)
-
-                    HoverPopover {
-                        anchorItem: todoMouse
-                        hovered: todoMouse.containsMouse && !panelController.isOpen("todos")
-                        text: todoService.stale ? `Notion tasks · stale · ${todoService.error}` : `${todoService.overdueCount} overdue · ${todoService.todayCount} today`
-                        alignRight: true
-                    }
-                }
-            }
-
-            Rectangle {
-                visible: workIndicator.visible
-                width: 1
-                height: 16
-                anchors.verticalCenter: parent.verticalCenter
-                color: "@border@"
-            }
-
-            Item {
-                id: workIndicator
-                visible: workService.enabled && workService.actionableCount > 0
-                width: workText.implicitWidth + 12
-                height: parent.height
-
-                Text {
-                    id: workText
-                    anchors.centerIn: parent
-                    text: ` ${workService.actionableCount}${workService.stale ? " !" : ""}`
-                    color: workService.stale ? "@muted@" : "@accent@"
-                    font.family: "@fontFamily@"
-                    font.pixelSize: 12
-                    font.weight: Font.DemiBold
-                }
-
-                MouseArea {
-                    id: workMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: panelController.toggle("work", workIndicator)
-
-                    HoverPopover {
-                        anchorItem: workMouse
-                        hovered: workMouse.containsMouse && !panelController.isOpen("work")
-                        text: @workProviderLabel@ + (workService.stale
-                            ? ` · stale · ${workService.error || "Waiting for refresh"}`
-                            : ` · ${workService.actionableCount} actionable tasks assigned to you`)
-                        alignRight: true
-                    }
-                }
-            }
-
-            Rectangle {
-                width: 1
-                height: 16
-                anchors.verticalCenter: parent.verticalCenter
-                color: "@border@"
-            }
-
-            SystemUsageIndicator {
-                service: usageService
-            }
-            Rectangle {
-                width: 1
-                height: 16
-                anchors.verticalCenter: parent.verticalCenter
-                color: "@border@"
-            }
-
-            Item {
-                width: audioRow.implicitWidth + 12
-                height: parent.height
-
-                Row {
-                    id: audioRow
-
-                    anchors.centerIn: parent
-                    spacing: 5
-
-                    Text {
-                        id: volumeText
-                        text: `${shellRoot.audioIcon()}  ${shellRoot.volumePercent}%`
-                        color: shellRoot.audioMuted ? "@muted@" : "@text@"
-                        font.family: "@fontFamily@"
-                        font.pixelSize: 12
-                        font.weight: Font.DemiBold
-                    }
-
-                    // Arctis batteries on the base's own 4-bar scale: the
-                    // headset while it is on, then the spare charging in the
-                    // base. Clicking them opens the headset settings.
-                    Row {
-                        id: headsetBatteries
-
-                        // Bind to service state: a child's `visible` turns
-                        // false with its parent's and would latch this off.
-                        visible: headsetService.showHeadsetBattery || headsetService.showSpareBattery
-                        spacing: 3
-
-                        Text {
-                            id: headsetBattery
-                            visible: headsetService.showHeadsetBattery
-                            text: headsetService.batteryIcon()
-                            color: headsetService.batteryLow() ? "@muted@" : "@text@"
-                            font.family: "@fontFamily@"
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
-                        }
-
-                        Text {
-                            id: spareBattery
-                            visible: headsetService.showSpareBattery
-                            text: headsetService.spareIcon()
-                            color: "@subdued@"
-                            font.family: "@fontFamily@"
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
-                        }
-                    }
-                }
-
-                MouseArea {
-                    id: audioMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: mouse => {
-                        if (mouse.button === Qt.MiddleButton) {
-                            shellRoot.toggleMute();
-                            return;
-                        }
-                        const point = headsetBatteries.mapFromItem(audioMouse, mouse.x, mouse.y);
-                        if (headsetBatteries.visible && headsetBatteries.contains(point))
-                            headsetPopupController.toggle();
-                        else
-                            volumePopupController.toggle();
-                    }
-
-                    HoverPopover {
-                        anchorItem: audioMouse
-                        hovered: audioMouse.containsMouse && !headsetPopupController.shown && !volumePopupController.shown
-                        text: (shellRoot.audioMuted ? `Muted · ${shellRoot.volumePercent}%` : `Volume · ${shellRoot.volumePercent}%`)
-                            + (headsetService.displayConnected || headsetService.status === "error" ? `\n${headsetService.tooltip()}` : "")
-                        alignRight: true
-                    }
-                }
-            }
-
-            Rectangle {
-                width: 1
-                height: 16
-                anchors.verticalCenter: parent.verticalCenter
-                visible: trayRow.visible
-                color: "@border@"
-            }
-
-            TrayArea {
-                id: trayRow
-                overlays: overlayController
-            }
-            Rectangle {
-                visible: barClock.visible
-                width: 1
-                height: 16
-                anchors.verticalCenter: parent.verticalCenter
-                color: "@border@"
-            }
-
-            Item {
-                id: barClock
-                // The Arctis base's OLED shows the clock while it answers.
-                visible: !headsetService.displayConnected
-                width: clockRows.implicitWidth + 12
-                height: parent.height
-
-                Column {
-                    id: clockRows
-
-                    anchors.centerIn: parent
-                    spacing: -1
-
-                    Text {
-                        text: `󰥔 ${Qt.formatDateTime(clockService.date, shellRoot.showSeconds ? "HH:mm:ss" : "HH:mm")}`
-                        color: "@text@"
-                        font.family: "@fontFamily@"
-                        font.pixelSize: 9
-                        font.weight: Font.DemiBold
-                    }
-
-                    Text {
-                        text: `󰃭 ${Qt.formatDateTime(clockService.date, "ddd d MMM")}`
-                        color: "@text@"
-                        font.family: "@fontFamily@"
-                        font.pixelSize: 9
-                        font.weight: Font.DemiBold
-                    }
-                }
-
-                MouseArea {
-                    id: clockMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: mouse => {
-                        if (mouse.button === Qt.MiddleButton)
-                            shellRoot.showSeconds = !shellRoot.showSeconds;
-                        else
-                            panelController.toggle("clock", barClock);
-                    }
-
-                    HoverPopover {
-                        anchorItem: clockMouse
-                        hovered: clockMouse.containsMouse && !panelController.isOpen("clock")
-                        text: Qt.formatDateTime(clockService.date, "dddd, d MMMM yyyy")
-                        alignRight: true
-                    }
-                }
-            }
-
-            Rectangle {
-                width: 1
-                height: 16
-                anchors.verticalCenter: parent.verticalCenter
-                color: "@border@"
-            }
-
-            Item {
-                id: notificationBell
-
-                width: 34
-                height: parent.height
-
-                Text {
-                    anchors.centerIn: parent
-                    text: notificationService.doNotDisturb ? "󰂛" : "󰂚"
-                    color: notificationService.doNotDisturb ? "@muted@" : notificationService.unreadCount > 0 ? "@accent@" : "@text@"
-                    font.family: "@fontFamily@"
-                    font.pixelSize: 15
-                }
-
-                Rectangle {
-                    anchors.top: parent.top
-                    anchors.right: parent.right
-                    anchors.topMargin: 1
-                    anchors.rightMargin: 1
-                    visible: notificationService.unreadCount > 0
-                    width: Math.max(14, unreadLabel.implicitWidth + 6)
-                    height: 14
-                    radius: 7
-                    color: "@accent@"
-
-                    Text {
-                        id: unreadLabel
-
-                        anchors.centerIn: parent
-                        text: notificationService.unreadCount
-                        color: "#11111b"
-                        font.family: "@fontFamily@"
-                        font.pixelSize: 9
-                        font.weight: Font.Bold
-                    }
-                }
-
-                MouseArea {
-                    id: notificationMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: notificationService.toggleCenter()
-
-                    HoverPopover {
-                        anchorItem: notificationMouse
-                        hovered: notificationMouse.containsMouse && !notificationService.centerVisible
-                        text: notificationService.doNotDisturb ? `Do Not Disturb · ${notificationService.unreadCount} unread` : `${notificationService.unreadCount} unread notifications`
-                        alignRight: true
-                    }
-                }
-            }
-
-            Rectangle {
-                width: 1
-                height: 16
-                anchors.verticalCenter: parent.verticalCenter
-                color: "@border@"
-            }
-
-            Item {
-                width: 28
-                height: parent.height
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "󰐥"
-                    color: "@muted@"
-                    font.family: "@fontFamily@"
+                Glyph {
+                    text: "π"
+                    color: Look.agents
                     font.pixelSize: 14
                 }
 
-                MouseArea {
-                    id: sessionMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        overlayController.dismissAll();
-                        Quickshell.execDetached(["@qs@", "-c", "tom-osd", "ipc", "call", "session", "reveal"]);
+                ShapeOrNumber {
+                    numbers: bar.numbers("herdr")
+
+                    AgentDots {
+                        id: dots
+
+                        blocked: bar.agentService.blocked
+                        working: bar.agentService.working
+                        live: bar.live && !bar.numbers("herdr")
                     }
 
-                    HoverPopover {
-                        anchorItem: sessionMouse
-                        hovered: sessionMouse.containsMouse
-                        text: "Session"
-                        alignRight: true
+                    number: [
+                        RollingText {
+                            anchors.verticalCenter: parent?.verticalCenter
+                            text: bar.agentService.counts === null ? "–" : String(bar.agentService.working)
+                        },
+                        AlertPill {
+                            count: bar.agentService.blocked
+                        }
+                    ]
+                }
+
+                Connections {
+                    target: bar.agentService
+
+                    function onFinished(): void {
+                        dots.celebrate();
                     }
+                }
+            }
+
+            // Only while a timer exists; the launcher and Super+R start one.
+            CapsuleButton {
+                id: timersButton
+
+                readonly property var timer: bar.timerService.nextTimer ?? bar.timerService.timers[0] ?? null
+
+                shown: timer !== null
+                open: bar.panelController.isOpen("timers")
+                tooltip: timer ? `${timer.name}, ${bar.timerService.formatRemaining(bar.timerService.remaining(timer))}` : ""
+                onClicked: bar.panelController.toggle("timers", timersButton)
+
+                Shape {
+                    width: 16
+                    height: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    preferredRendererType: Shape.CurveRenderer
+
+                    ShapePath {
+                        strokeWidth: 2.5
+                        strokeColor: Look.track
+                        fillColor: "transparent"
+                        PathAngleArc { centerX: 8; centerY: 8; radiusX: 6; radiusY: 6; startAngle: 0; sweepAngle: 360 }
+                    }
+                    ShapePath {
+                        strokeWidth: 2.5
+                        strokeColor: Look.agents
+                        fillColor: "transparent"
+                        capStyle: ShapePath.RoundCap
+                        PathAngleArc {
+                            centerX: 8; centerY: 8; radiusX: 6; radiusY: 6
+                            startAngle: -90
+                            sweepAngle: 360 * Math.min(1, bar.timerService.remaining(timersButton.timer) / (timersButton.timer?.durationMs ?? 1))
+                        }
+                    }
+                }
+
+                RollingText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: timersButton.timer ? bar.timerService.formatRemaining(bar.timerService.remaining(timersButton.timer)) : "0:00"
+                    duration: 180
+                }
+
+                Label {
+                    visible: bar.timerService.activeCount > 1
+                    text: `+${bar.timerService.activeCount - 1}`
+                    color: Look.subdued
+                }
+            }
+        }
+
+        Capsule {
+            flat: bar.singleWindowMode
+
+            CapsuleButton {
+                id: aiButton
+
+                open: bar.panelController.isOpen("ai")
+                tooltip: bar.shellRoot.aiUsageTooltip()
+                onClicked: bar.panelController.toggle("ai", aiButton)
+
+                AiUsageIndicator {
+                    shellRoot: bar.shellRoot
+                    numbers: bar.numbers("ai")
+                }
+            }
+        }
+
+        Capsule {
+            flat: bar.singleWindowMode
+
+            CapsuleButton {
+                id: todosButton
+
+                open: bar.panelController.isOpen("todos")
+                tooltip: bar.todoService.stale ? `Notion tasks are out of date\n${bar.todoService.error}` : `${bar.todoService.overdueCount} overdue, ${bar.todoService.todayCount} today`
+                onClicked: bar.panelController.toggle("todos", todosButton)
+
+                Glyph {
+                    text: String.fromCodePoint(0xF012C)
+                    color: Look.tasks
+                }
+                RollingText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: String(bar.todoService.todayCount)
+                }
+                AlertPill {
+                    count: bar.todoService.overdueCount
+                }
+            }
+
+            CapsuleButton {
+                id: workButton
+
+                shown: bar.workService.enabled && bar.workService.actionableCount > 0
+                open: bar.panelController.isOpen("work")
+                tooltip: @workProviderLabel@ + (bar.workService.stale
+                    ? ` is out of date\n${bar.workService.error || "Waiting for refresh"}`
+                    : `, ${bar.workService.actionableCount} tasks assigned to you`)
+                onClicked: bar.panelController.toggle("work", workButton)
+
+                Glyph {
+                    text: String.fromCodePoint(0xF0B1)
+                    color: bar.workService.stale ? Look.alert : Look.tasks
+                }
+                RollingText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: String(bar.workService.actionableCount)
+                }
+            }
+        }
+
+        Capsule {
+            flat: bar.singleWindowMode
+            shown: !bar.compact
+
+            CapsuleButton {
+                id: systemButton
+
+                open: bar.panelController.isOpen("system")
+                tooltip: `CPU ${bar.usageService.cpuPercent}%, memory ${bar.usageService.memoryPercent}%`
+                onClicked: bar.panelController.toggle("system", systemButton)
+
+                SystemUsageIndicator {
+                    service: bar.usageService
+                    numbers: bar.numbers("system")
+                    live: bar.live && !bar.compact
+                }
+            }
+        }
+
+        // What is playing: a click pauses it, a middle click skips.
+        Capsule {
+            flat: bar.singleWindowMode
+            shown: bar.mediaService.active && !bar.compact
+
+            CapsuleButton {
+                tooltip: [bar.mediaService.title, bar.mediaService.artist, bar.mediaService.appName].filter(line => line).join("\n")
+                onClicked: bar.mediaService.toggle()
+                onMiddleClicked: bar.mediaService.next()
+
+                Rectangle {
+                    width: 20
+                    height: 20
+                    radius: 5
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Look.track
+
+                    Image {
+                        id: cover
+
+                        anchors.fill: parent
+                        source: bar.mediaService.art
+                        sourceSize.width: 40
+                        sourceSize.height: 40
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        visible: false
+                    }
+                    Rectangle {
+                        id: coverShape
+
+                        anchors.fill: parent
+                        radius: 5
+                        visible: false
+                        layer.enabled: true
+                    }
+                    MultiEffect {
+                        anchors.fill: parent
+                        source: cover
+                        visible: cover.status === Image.Ready
+                        maskEnabled: true
+                        maskSource: coverShape
+                        opacity: bar.mediaService.playing ? 1 : 0.45
+                    }
+                    Glyph {
+                        anchors.centerIn: parent
+                        anchors.verticalCenter: undefined
+                        visible: cover.status !== Image.Ready || !bar.mediaService.playing
+                        text: String.fromCodePoint(bar.mediaService.playing ? 0xF075A : 0xF03E4)
+                        color: Look.text
+                    }
+                }
+
+                Gauge {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 34
+                    height: 4
+                    level: bar.mediaService.progress
+                    eased: false
+                    hue: Look.sound
+                }
+            }
+        }
+
+        Capsule {
+            flat: bar.singleWindowMode
+
+            CapsuleButton {
+                id: volumeButton
+
+                open: bar.volumePopupController.shown
+                tooltip: bar.shellRoot.audioMuted ? `Muted, ${bar.shellRoot.volumePercent}%` : `Volume ${bar.shellRoot.volumePercent}%`
+                onClicked: bar.volumePopupController.toggle()
+                onMiddleClicked: bar.shellRoot.toggleMute()
+                onScrolled: steps => bar.shellRoot.changeVolume(steps * 0.04)
+
+                Glyph {
+                    text: bar.shellRoot.audioIcon()
+                    color: bar.shellRoot.audioMuted ? Look.alert : Look.sound
+                }
+
+                ShapeOrNumber {
+                    numbers: bar.shellRoot.numbersAlways || bar.volumePopupController.shown
+
+                    Gauge {
+                        anchors.verticalCenter: parent.verticalCenter
+                        level: bar.shellRoot.volumePercent / 100
+                        hue: bar.shellRoot.audioMuted ? Look.subdued : Look.sound
+                    }
+
+                    number: RollingText {
+                        anchors.verticalCenter: parent?.verticalCenter
+                        text: `${bar.shellRoot.volumePercent}%`
+                    }
+                }
+            }
+
+            // Arctis batteries on the base's own 4-bar scale: the headset
+            // while it is on, then the spare charging in the base.
+            CapsuleButton {
+                id: headsetButton
+
+                shown: bar.headsetService.showHeadsetBattery || bar.headsetService.showSpareBattery
+                open: bar.headsetPopupController.shown
+                tooltip: bar.headsetService.tooltip()
+                onClicked: bar.headsetPopupController.toggle()
+
+                ShapeOrNumber {
+                    numbers: bar.shellRoot.numbersAlways || bar.headsetPopupController.shown
+
+                    Battery {
+                        visible: bar.headsetService.showHeadsetBattery
+                        level: Math.max(0, bar.headsetService.headsetBars) / 4
+                        hue: bar.headsetService.batteryLow() ? Look.alert : Look.sound
+                    }
+                    Battery {
+                        visible: bar.headsetService.showSpareBattery
+                        level: Math.max(0, bar.headsetService.spareBars) / 4
+                        hue: Look.subdued
+                        charging: true
+                    }
+
+                    number: [
+                        Glyph {
+                            text: String.fromCodePoint(0xF02CE)
+                            color: Look.sound
+                        },
+                        Label {
+                            visible: bar.headsetService.showHeadsetBattery
+                            text: `${Math.max(0, bar.headsetService.headsetBars)}/4`
+                        },
+                        Label {
+                            visible: bar.headsetService.showSpareBattery
+                            text: `${bar.headsetService.spareBars}/4`
+                            color: Look.subdued
+                        }
+                    ]
+                }
+            }
+        }
+
+        // Something is listening or watching the screen.
+        Capsule {
+            flat: bar.singleWindowMode
+            shown: bar.captureService.microphone || bar.captureService.screen
+
+            CapsuleButton {
+                tooltip: bar.captureService.text
+                onClicked: bar.volumePopupController.toggle()
+
+                Rectangle {
+                    width: 8
+                    height: 8
+                    radius: 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Look.warn
+                }
+                Glyph {
+                    visible: bar.captureService.microphone
+                    text: String.fromCodePoint(0xF036C)
+                    color: Look.warn
+                }
+                Glyph {
+                    visible: bar.captureService.screen
+                    text: String.fromCodePoint(0xF1483)
+                    color: Look.warn
+                }
+            }
+        }
+
+        // On a screen without a centre capsule the date stands here.
+        Capsule {
+            flat: bar.singleWindowMode
+            shown: bar.compact && !bar.headsetService.displayConnected
+
+            CapsuleButton {
+                open: bar.panelController.isOpen("clock")
+                onClicked: bar.panelController.toggle("clock", this)
+
+                Label {
+                    text: Qt.formatDateTime(bar.clockService.date, "ddd d MMM")
+                    color: Look.subdued
+                }
+                RollingText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: Qt.formatDateTime(bar.clockService.date, "HH:mm")
+                    weight: Font.Bold
+                }
+            }
+        }
+
+        Capsule {
+            flat: bar.singleWindowMode
+
+            CapsuleButton {
+                shown: bar.fold > 1 && tray.implicitWidth > 0
+                tooltip: bar.trayOpen ? "Hide the tray icons" : "Show the tray icons"
+                onClicked: bar.trayOpen = !bar.trayOpen
+
+                Glyph {
+                    text: String.fromCodePoint(bar.trayOpen ? 0xF0142 : 0xF0141)
+                    color: Look.subdued
+                }
+            }
+
+            // The capsule animates its own width.
+            Item {
+                width: bar.fold < 2 || bar.trayOpen ? tray.implicitWidth : 0
+                height: parent.height
+                visible: width > 0
+
+                TrayArea {
+                    id: tray
+
+                    height: parent.height
+                    leftPadding: 6
+                    overlays: bar.overlayController
+                }
+            }
+
+            CapsuleButton {
+                tooltip: "Session"
+                onClicked: {
+                    bar.overlayController.dismissAll();
+                    Quickshell.execDetached(["@qs@", "-c", "tom-osd", "ipc", "call", "session", "reveal"]);
+                }
+
+                Glyph {
+                    text: String.fromCodePoint(0xF0425)
+                    color: Look.subdued
+                    font.pixelSize: 14
                 }
             }
         }

@@ -85,6 +85,16 @@ let
     '';
   };
 
+  weather = pkgs.writeTextFile {
+    name = "bar-weather";
+    executable = true;
+    destination = "/bin/bar-weather";
+    meta.mainProgram = "bar-weather";
+    text = builtins.replaceStrings [ "#!/usr/bin/env python3" ] [ "#!${pkgs.python3}/bin/python3" ] (
+      builtins.readFile ./weather.py
+    );
+  };
+
   # The clock panel's events. Each platform's collector reads the calendar
   # accounts that machine already has and leaves them in calendarFile.
   calendarFile = "${config.xdg.cacheHome}/bar-backends/calendar.json";
@@ -179,6 +189,7 @@ let
       ternAgents = lib.optionalString config.tomkoreny.tern.enable (lib.getExe ternAgentsHelper);
       calendar = calendarFile;
       inherit calendarMonths;
+      kubectl = lib.optionalString (!isDarwin) (lib.getExe pkgs.kubectl);
       openUrl = [ (if isDarwin then "/usr/bin/open" else lib.getExe' pkgs.xdg-utils "xdg-open") ];
       showHerdrApp =
         if isDarwin then
@@ -255,7 +266,7 @@ in
     helpers = lib.mkOption {
       type = lib.types.attrsOf lib.types.package;
       readOnly = true;
-      description = "Helper executables (timer, notion, work, panels) for bar frontends to call";
+      description = "Helper executables (timer, notion, work, panels, weather) for bar frontends to call";
     };
   };
 
@@ -275,7 +286,7 @@ in
       timer = timerHelper;
       notion = notionTodoHelper;
       work = workTaskHelper;
-      inherit panels;
+      inherit panels weather;
     };
 
     sops.secrets.notion-todos = {
@@ -304,6 +315,21 @@ in
       };
     };
     systemd.user = lib.mkIf (!isDarwin) {
+      services.bar-weather = {
+        Unit.Description = "Collect the weather for the bar and wallpaper";
+        Service = {
+          Type = "oneshot";
+          ExecStart = lib.getExe weather;
+        };
+      };
+      timers.bar-weather = {
+        Unit.Description = "Refresh the weather every 15 minutes";
+        Timer = {
+          OnStartupSec = "1min";
+          OnUnitInactiveSec = "15min";
+        };
+        Install.WantedBy = [ "timers.target" ];
+      };
       services.bar-calendar = {
         Unit.Description = "Collect Evolution's events for the bar";
         Service = {

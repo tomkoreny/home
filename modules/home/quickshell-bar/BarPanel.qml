@@ -18,6 +18,10 @@ Scope {
     required property var ownModels
     // A line above the rows while a widget's data cannot be refreshed.
     required property var warnings
+    // Beside the calendar: past notifications, and the weather above the events.
+    required property var notificationService
+    required property var weatherService
+    required property var clockService
     readonly property string overlayName: "panel"
 
     property bool shown: false
@@ -46,6 +50,17 @@ Scope {
     readonly property var field: model.input ?? (model.search ? { placeholder: model.search } : null)
     readonly property var presets: field?.presets ?? []
     readonly property var lines: (warnings[widget] ? [{ text: warnings[widget], tone: "muted" }] : []).concat(model.lines ?? [])
+    // The calendar grows out of the bar's centre and lies in the middle of the
+    // screen; the other panels hang under their item.
+    readonly property bool central: widget === "clock"
+    readonly property bool weatherShown: central && weatherService.available
+    readonly property string weatherText: {
+        if (!weatherShown)
+            return "";
+        const today = `${weatherService.words.charAt(0).toUpperCase()}${weatherService.words.slice(1)}, ${Math.round(weatherService.temperature)} °C`;
+        const next = weatherService.daily[1];
+        return next ? `${today}. Tomorrow ${Math.round(next.max)} °C, at night ${Math.round(next.min)} °C.` : today;
+    }
     readonly property var words: model.search ? fold(input.text).split(/\s+/).filter(word => word !== "") : []
     // Headings and rows in the order they are drawn.
     readonly property var entries: {
@@ -213,7 +228,7 @@ Scope {
         if (runQueue.some(run => JSON.stringify(run.command) === same) || (rowId !== "" && !closes && busyRows.includes(rowId)))
             return;
         error = "";
-        if (command[1] === "log" || command[1] === "retry") {
+        if (command[0] in ownModels && ["log", "retry", "htop"].includes(command[1])) {
             if (closes)
                 close();
             ownCommand(command[0], command[1]);
@@ -415,8 +430,13 @@ Scope {
         Rectangle {
             id: card
 
+            // The centre's date stays in place at the top of its sheet.
+            readonly property bool inBar: root.central && window.width >= 1700
+            readonly property real head: inBar ? 30 : 0
+            readonly property bool beside: root.central && window.width > 1000
             // Everything but the rows; they scroll when the rest is too tall.
-            readonly property real fixedHeight: 26 + header.height
+            readonly property real fixedHeight: 26 + head + header.height
+                + (root.weatherShown ? 10 + weather.height : 0)
                 + (root.field ? 10 + form.height : 0)
                 + (root.presets.length > 0 ? 10 + presetRow.height : 0)
                 + (root.calendar ? 10 + calendarColumn.height : 0)
@@ -426,14 +446,32 @@ Scope {
                 + (root.emptyText !== "" ? 10 + emptyLine.height : 0)
                 + (root.footerText !== "" ? 10 + footerLine.height : 0)
 
-            x: Math.max(8, Math.min(root.anchorRight, window.width - 8) - width)
-            y: root.barHeight + 6
-            width: root.model.wide ? 460 : 380
+            x: root.central ? (window.width - width) / 2 : Math.max(8, Math.min(root.anchorRight, window.width - 8) - width)
+            y: inBar ? 3 : root.barHeight + 5
+            width: beside ? 800 : root.model.wide ? 460 : 380
             height: fixedHeight + list.height
-            radius: 14
-            color: "@opaqueSurface@"
+            radius: root.central ? 20 : 18
+            color: Look.sheet
             border.width: 1
-            border.color: "@border@"
+            border.color: Look.hair
+
+            // Unfolds from the bar.
+            transformOrigin: Item.Top
+            opacity: root.shown ? 1 : 0
+            scale: root.shown ? 1 : 0.94
+            transform: Translate {
+                y: root.shown ? 0 : -14
+
+                Behavior on y {
+                    NumberAnimation { duration: 340; easing.type: Easing.OutQuint }
+                }
+            }
+            Behavior on opacity {
+                NumberAnimation { duration: 180 }
+            }
+            Behavior on scale {
+                NumberAnimation { duration: 340; easing.type: Easing.OutQuint }
+            }
 
             // Keeps clicks between the controls from reaching the backdrop.
             MouseArea {
@@ -467,10 +505,45 @@ Scope {
                     event.accepted = true;
                 }
 
+                Item {
+                    x: 15
+                    width: parent.width - 30
+                    height: 30
+                    visible: card.inBar
+
+                    Label {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: Qt.formatDateTime(root.clockService.date, "ddd d MMM")
+                        color: Look.subdued
+                        font.weight: Font.DemiBold
+                    }
+                    RollingText {
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: Qt.formatDateTime(root.clockService.date, "HH:mm")
+                        size: 13
+                        weight: Font.Bold
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.close()
+                    }
+                }
+
+                NotificationHistory {
+                    x: 392
+                    y: card.head + 13
+                    width: parent.width - x - 13
+                    height: parent.height - y - 13
+                    visible: card.beside
+                    service: root.notificationService
+                }
+
                 Column {
                     x: 13
-                    y: 13
-                    width: parent.width - 26
+                    y: card.head + 13
+                    width: (card.beside ? 380 : parent.width) - 26
                     spacing: 10
 
                     Item {
@@ -742,6 +815,36 @@ Scope {
                         }
                     }
 
+                    // Open-Meteo's licence asks for a link wherever its data is shown.
+                    Column {
+                        id: weather
+
+                        x: 4
+                        width: parent.width - 8
+                        visible: root.weatherShown
+
+                        Label {
+                            width: parent.width
+                            text: root.weatherText
+                            wrapMode: Text.Wrap
+                        }
+                        Label {
+                            text: "Weather data by Open-Meteo.com, CC BY 4.0"
+                            color: creditMouse.containsMouse ? Look.accent : Look.subdued
+                            font.pixelSize: 10
+                            font.underline: creditMouse.containsMouse
+
+                            MouseArea {
+                                id: creditMouse
+
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.run(["clock", "open", "https://open-meteo.com/"], "", true, false)
+                            }
+                        }
+                    }
+
                     Label {
                         id: errorLine
 
@@ -964,6 +1067,10 @@ Scope {
                                                     height: 4
                                                     radius: 2
                                                     color: entry.tint
+
+                                                    Behavior on width {
+                                                        NumberAnimation { duration: 600; easing.type: Easing.OutQuint }
+                                                    }
                                                 }
                                             }
 
