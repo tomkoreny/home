@@ -32,7 +32,7 @@
 # last one is older than 20 hours, the Mac is on mains power and it is at
 # home: the interface that leads to MinIO has an address of the home's IPv6
 # prefix, and MinIO answers. Otherwise it does nothing and records nothing.
-# SketchyBar shows `backup` when a run failed and `no backup` when none has
+# The bar shows `backup` when a run failed and `no backup` when none has
 # finished for a week.
 #
 # Full Disk Access. macOS keeps Mail, Messages, Photos, other apps' data and

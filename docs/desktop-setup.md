@@ -174,7 +174,7 @@ Windows start directly under the bar. AeroSpace has no smart gaps, so outer
 gaps are 0 everywhere: a lone window fills the screen below the bar, and
 several windows keep only a 4 pt gap between each other.
 
-The SketchyBar left island shows each monitor's occupied or visible
+The left end of the bar shows the main display's occupied or visible
 workspaces (see [widgets.md](widgets.md#macos-bar)). First-run approvals are
 macOS privacy state, so they are granted by hand once: Accessibility for
 AeroSpace, and the driver extension plus Input Monitoring for Karabiner. The

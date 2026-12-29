@@ -139,7 +139,7 @@ The agents, timers, AI limits, Notion tasks, work tasks, clock, and warnings eac
 a panel under their bar item. A second click, a click elsewhere, or `Escape`
 closes it, and a click on another item opens that one instead. The same panels
 open on macOS: `bar-backends/panels.py` describes what each shows and carries
-out its commands, and `BarPanel.qml` here and `sketchybar/panel.html` there draw
+out its commands, and `BarPanel.qml` here and `mac-bar/page/sheet.js` there draw
 that description with the same sizes. Change the two together.
 
 | Panel | Shows | Actions |
@@ -172,7 +172,7 @@ month to six months after this one, to `~/.cache/bar-backends/calendar.json`:
   (`calendar-macos.m`) keeps running and writes whenever a calendar changes. macOS
   asks once whether Bar Calendar may read the calendars; the answer is under
   System Settings, Privacy & Security, Calendars. It asks again when the program
-  itself changes, which is why it is separate from `bar-panel`. Its log is
+  itself changes, which is why it is separate from `mac-bar`. Its log is
   `~/Library/Logs/bar-calendar.log`.
 
 #### Weather
@@ -577,35 +577,35 @@ Escape are all supported.
 
 ## macOS bar
 
-`modules/home/sketchybar/` renders the status island on macOS with
-[SketchyBar](https://felixkratz.github.io/SketchyBar/). Quickshell needs
-Wayland layer-shell and Hyprland IPC, so only the data side is shared: the same
-`notion-todos`, `work-tasks`, `quickshell-timer`, and `bar-panels` helpers from
-`modules/home/bar-backends/` plus `herdr api snapshot`, herdr-core's socket for
-the Herdr app's agents, and `omp usage --json`.
-`tomkoreny.sketchybar.enable = true` in `homes/aarch64-darwin/tom@macos`
-turns it on; it enables `tomkoreny.bar-backends` itself and reads
+`modules/home/mac-bar/` is the bar on macOS. Quickshell needs Wayland layer-shell
+and Hyprland IPC, so the look is drawn again there and the data side is shared:
+the same `notion-todos`, `work-tasks`, `quickshell-timer`, and `bar-panels`
+helpers from `modules/home/bar-backends/`, plus `herdr api snapshot`,
+herdr-core's socket for the Herdr app's agents, and `omp usage --json`.
+`tomkoreny.mac-bar.enable = true` in `homes/aarch64-darwin/tom@macos` turns it on;
+it enables `tomkoreny.bar-backends` itself and reads
 `tomkoreny.bar-backends.workTasks` for the work provider.
 
-The bar is transparent. The left island shows the AeroSpace workspaces of
-that monitor (occupied or visible ones, the visible one highlighted; click to
-switch; hidden when AeroSpace is off, see
-[desktop-setup.md](desktop-setup.md#macos-aerospace-tiling)) followed by the
-front app name. When the focused workspace has exactly one tiled window, the
-bar turns solid black and both islands go flat (no border, square corners),
-like `singleWindowMode` on Linux; SketchyBar has one bar for all displays, so
-the focused monitor decides. On the built-in display the black bar extends
-one point over the window's top edge to hide the thin grey line. The transparent
-bar stops at the window edge.
+The launchd agent `org.nix-community.home.mac-bar` runs one program,
+`mac-bar.m`. It owns two windows and the frosted glass, and passes messages
+between two web pages and `feed.py`, which keeps running and prints a line when
+something has changed. `page/strip.html` is the bar; `page/sheet.html` is what
+opens from it. Its log is `~/Library/Logs/mac-bar.log`.
 
-The status island on the right holds, in order, the
-auto-upgrade warning, herdr, timers, AI usage (one slot per account: the
-provider logo, tinted by the lowest limit, beside the same windows as the
-Linux bar, one 9 pt line each), Notion tasks, work tasks, clock, and battery.
-Every item runs
-`sketchybar-widgets <widget>` (`widgets.py`) on its schedule. A click opens the
-item's panel under it, one of the [panels](#panels) of the Linux bar, with these
-differences:
+On the left are the AeroSpace workspaces of the main display (occupied or visible
+ones; click to switch; hidden when AeroSpace is off, see
+[desktop-setup.md](desktop-setup.md#macos-aerospace-tiling)) with the logos of
+their programs, and a dot on one whose Dock icon has a badge. The date and time
+stand on both sides of the notch and are black like it. An appointment takes the
+place of the date from ten minutes before it. When the focused workspace has
+exactly one tiled window, the bar turns solid black and the capsules go, like
+`singleWindowMode` on Linux; it then extends one point over the window's top edge
+to hide the thin grey line. Without a notch the bar is 36 points high and the
+date and time are one more capsule.
+
+On the right are the warnings, agents, timers, AI limits, Notion tasks, work
+tasks, and the battery. A click opens the item's panel under it, one of the
+[panels](#panels) of the Linux bar, with these differences:
 
 - The upgrade item appears only when the last auto-upgrade run failed
   (`upgrade`), or none has finished for 24 hours or no status record exists two
@@ -616,18 +616,17 @@ differences:
   `/var/log/mac-backup.log`.
 - The backup cannot be run again from its panel, as that takes root on the Mac.
 
-SketchyBar's own popups only hold rows of text, so the panels are a separate
-process: the launchd agent `org.nix-community.home.bar-panel` (`bar-panel.m`)
-keeps one hidden window with `panel.html` in it and shows it under the clicked
-item without taking focus from the front app. Each `sketchybar-widgets` run
-leaves the content of its panel in `~/.cache/sketchybar-bar/panels/<widget>.json`,
-so a panel opens at once with the last known content and then refreshes. The
-docstring of `panels.py` lists the fields. `bar-panel toggle <widget>` opens one
-from a key or a shell.
+`mac-bar toggle <widget>` opens a panel from a key or a shell, and
+`mac-bar refresh <widget>` has one gathered again, as AeroSpace does with `spaces`.
+The docstring of `panels.py` lists the fields of a panel.
 
-Timer expiry, newly assigned work issues, and the first failure of an
-auto-upgrade streak use macOS notifications through `osascript`. The upgrade
-item reads `~/.local/state/auto-upgrade/status.json`, which the
+The bar's own notifications grow out of the notch: a finished agent, one that
+waits for an answer, a timer that is over, a newly assigned work issue, and the
+first failure of an auto-upgrade or backup streak. macOS lets no program read the
+notifications of others, so those stay in its own Notification Centre. A click on
+the date or time opens the calendar with the weather and past notifications.
+
+The upgrade item reads `~/.local/state/auto-upgrade/status.json`, which the
 `org.nixos.auto-upgrade` agent (`modules/darwin/auto-upgrade`) writes after
 every finished run in the same shape as the NixOS recorder, including the
 `revision` field. The agent takes it from the `At revision <sha>` line that
@@ -650,16 +649,16 @@ the launcher.
 
 The module sets the native menu bar to auto-hide (`_HIHideMenuBar`), turns on
 its background (`SLSMenuBarUseBlurredAppearance`, System Settings' "Show menu
-bar background") so the revealed bar covers SketchyBar instead of drawing its
-text over it, and draws the bar with `topmost=window`, because without a tiling
-window manager nothing reserves the top strip. macOS only reads those defaults
-at login, so the `applyMenuBarHiding` activation step applies them live: it
+bar background") so the revealed bar covers ours instead of drawing its text over
+it. macOS only reads those defaults at login, so the `applyMenuBarHiding`
+activation step applies them live: it
 posts `AppleInterfaceMenuBarHidingChangedNotification` and calls SkyLight's
 `SLSSetMenuBarUseBlurredAppearance`. The native menu bar, Control Center, and
-app menus slide in when the mouse touches the top edge. The launchd agent
-`org.nix-community.home.sketchybar` logs to `~/Library/Logs/sketchybar.log`
-and the panels' to `~/Library/Logs/bar-panel.log`;
-`sketchybar --reload` re-runs the installed `~/.config/sketchybar/sketchybarrc`.
+app menus slide in when the mouse touches the top edge.
+
+The pages are plain files, so most of a change can be looked at in any WebKit
+browser without a Mac: `tomkoreny.mac-bar.pages` builds them on Linux too, and a
+page only needs a `webkit.messageHandlers.bar` that plays the program's part.
 
 ## Configuration
 
@@ -768,8 +767,8 @@ does not prove QML interaction, monitor placement, focus, or compositor input.
 | `modules/home/quickshell-bar/NotificationCard.qml` | One notification with its actions, in the centre and in the history. |
 | `modules/home/quickshell-osd/default.nix` | OSD options, `desktop-osd`, and `quickshell-osd.service`. |
 | `modules/home/quickshell-osd/shell.qml` | Volume, brightness, media, and session overlays plus `tom-osd` IPC. |
-| `modules/home/sketchybar/default.nix` | macOS `tomkoreny.sketchybar` module: plugin substitutions, rasterised provider logos, the panel program, launchd agents, menu bar auto-hide. |
-| `modules/home/sketchybar/sketchybarrc` | SketchyBar layout: islands, item order, separators, fonts. |
-| `modules/home/sketchybar/widgets.py` | All macOS widgets: data fetch, labels, publishing the panels, notifications. |
-| `modules/home/sketchybar/bar-panel.m` | The panels' window: placement under the bar item, dismissal, running panel actions. |
-| `modules/home/sketchybar/panel.html` | The panels' look and keyboard behaviour on macOS, drawn from what `widgets.py` publishes. |
+| `modules/home/mac-bar/default.nix` | macOS `tomkoreny.mac-bar` module: the pages and their icons, the program, the feed, the launchd agent, menu bar auto-hide. |
+| `modules/home/mac-bar/mac-bar.m` | The program: windows, glass, keyboard, app icons, and what makes the feed look again. |
+| `modules/home/mac-bar/feed.py` | Everything the macOS bar shows: schedules, state of each item, panels, notifications. |
+| `modules/home/mac-bar/page/strip.js` | The bar itself: workspaces, date and time, capsules. |
+| `modules/home/mac-bar/page/sheet.js` | What opens: panels, notifications, and the calendar that grows out of the notch. |

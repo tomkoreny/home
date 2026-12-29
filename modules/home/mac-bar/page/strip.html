@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Bar</title>
+<link rel="stylesheet" href="look.css">
+<style>
+  body { font-size: 12px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; transition: background-color .3s; }
+  body.single { background: #000; }
+
+  .glass { background: var(--glass); box-shadow: inset 0 0 0 1px var(--hair); transition: background-color .3s, box-shadow .3s; }
+  .single .glass { background: transparent; box-shadow: none; }
+
+  /* Left: workspaces */
+  #spaces { position: absolute; left: 6px; top: calc((var(--bar) - 30px) / 2); height: 30px; padding: 0 4px; border-radius: 15px; display: flex; align-items: center; }
+  #spaces:not(:has(.space)) { display: none; }
+  .glide { position: absolute; top: 4px; height: 22px; border-radius: 11px; background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); transition: left .42s var(--spring), width .42s var(--spring); }
+  .space { position: relative; display: flex; align-items: center; height: 22px; padding: 0 9px; color: var(--sub); }
+  .space .n { font-size: 11px; transition: color .2s; }
+  .space.on .n { color: var(--text); font-weight: 700; }
+  .logos { display: flex; }
+  .slot { position: relative; width: 21px; padding-left: 5px; opacity: .72; transition: width .3s var(--glide), padding .3s, opacity .25s, scale .35s var(--spring), color .2s; }
+  .slot.new, .slot.gone { width: 0; padding: 0; opacity: 0; scale: .2; }
+  .slot :is(svg, img) { display: block; width: 16px; height: 16px; }
+  .space.on .slot { color: var(--text); opacity: .85; }
+  .space.on .slot.focus { color: var(--accent); opacity: 1; }
+  .space.hover .slot:not(.new, .gone) { opacity: 1; }
+  .slot::after { content: ""; position: absolute; right: -2px; top: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 1.5px rgb(20 18 34 / .9); scale: 0; transition: scale .3s var(--spring); }
+  .slot.unread { opacity: 1; }
+  .slot.unread::after { scale: 1; }
+
+  /* Middle */
+  #island { position: absolute; top: 0; left: 50%; translate: -50% 0; height: var(--head); border-radius: 0 0 14px 14px; background: #000; overflow: hidden; transition: width .5s var(--glide); }
+  .no-notch #island { top: calc((var(--bar) - 30px) / 2); border-radius: 15px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--hair); }
+  .no-notch.single #island { background: transparent; box-shadow: none; }
+  .no-notch #island.grown { visibility: hidden; }
+  #island .head { width: 100%; }
+
+  /* Right: capsules */
+  #right { position: absolute; right: 6px; top: calc((var(--bar) - 30px) / 2); height: 30px; display: flex; justify-content: flex-end; white-space: nowrap; }
+  .cap { display: flex; align-items: center; height: 30px; margin-left: 6px; padding: 0 4px; border-radius: 15px; }
+  .hit { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 12px; transition: background-color .2s; }
+  .hit:is(.hover, .num) { background: var(--hover); }
+  .blue { --hue: var(--accent); } .mauve { --hue: var(--mauve); } .green { --hue: var(--green); } .yellow { --hue: var(--yellow); }
+  .cap :is(.g, .svg, .battery) { color: var(--hue); }
+  .pi { font-size: 14px; }
+
+  .warning { overflow: hidden; background: linear-gradient(var(--alert-soft), var(--alert-soft)), var(--glass); color: var(--alert); --hue: var(--alert); transition: width .4s var(--glide), opacity .3s, margin .4s, padding .4s; }
+  .single .warning { background: var(--alert-soft); box-shadow: none; }
+  .warning.off { width: 0 !important; margin: 0; padding: 0; opacity: 0; }
+  .tight .warning .word { display: none; }
+
+  /* A shape folds away while its number folds out */
+  .swap, .shape, .digits { display: inline-grid; }
+  .swap { grid-auto-flow: column; }
+  .shape, .digits { transition: grid-template-columns .36s var(--glide), opacity .25s; }
+  .shape { grid-template-columns: 1fr; }
+  .digits { grid-template-columns: 0fr; opacity: 0; }
+  .shape > span, .digits > span { overflow: hidden; min-width: 0; height: 24px; display: flex; align-items: center; gap: 7px; }
+  .num .shape { grid-template-columns: 0fr; opacity: 0; }
+  .num .digits { grid-template-columns: 1fr; opacity: 1; }
+  .percent { display: inline-flex; align-items: center; }
+  .percent.alert { color: var(--alert); }
+
+  /* Agents: working ones breathe, a waiting one calls (strip.js moves them) */
+  .dots { display: flex; align-items: center; padding: 0 3px; }
+  .dot { position: relative; width: 7px; height: 7px; margin: 0 2px; border-radius: 50%; background: var(--accent); }
+  .dot.calls { background: var(--alert); }
+  .dot.calls::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--alert); transform: scale(var(--reach, 1)); opacity: var(--fade, 0); }
+  .dot.none { background: var(--track); }
+  .dot.done { width: 0; height: 11px; margin: 0; background: var(--green); transition: width .34s var(--spring), margin .34s; }
+  .dot.done.shown { width: 11px; margin: 0 2px; }
+  .more { font-size: 11px; padding-left: 2px; }
+
+  .ring { rotate: -90deg; }
+  .ring circle { fill: none; stroke: var(--track); stroke-width: 2.5; }
+  .ring circle + circle { stroke: var(--hue); stroke-linecap: round; }
+  .account { display: flex; align-items: center; gap: 6px; }
+  .account + .account { margin-left: 5px; }
+  .account.stale { opacity: .55; }
+  .bars { display: grid; gap: 4px; }
+  .digits .percent + .percent { margin-left: 0; }
+  .battery.low { color: var(--alert); }
+  .battery .charge { transition: width .6s; }
+  .hit.lone { gap: 0; }
+  .hit.lone .digits > span { padding-left: 6px; }
+</style>
+
+<body>
+  <nav id="spaces" class="glass" aria-label="Workspaces"><span class="glide"></span></nav>
+  <button id="island" type="button" aria-label="Calendar and notifications"><div id="head" class="head"></div></button>
+  <div id="right"></div>
+  <script src="icons.js"></script>
+  <script src="shared.js"></script>
+  <script src="strip.js"></script>
+</body>
+</html>

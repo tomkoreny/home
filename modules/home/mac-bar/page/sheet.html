@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Panels and notifications</title>
+<link rel="stylesheet" href="look.css">
+<style>
+  .tone-accent { color: var(--accent); }
+  .tone-muted { color: var(--alert); }
+  .tone-subdued { color: var(--sub); }
+
+  .glyph { flex: none; width: 28px; height: 28px; border-radius: 9px; text-align: center; }
+  .glyph:hover { background: var(--hover); }
+
+  /* A panel under its capsule. BarPanel.qml draws the same ones on Linux. */
+  #card { display: flex; flex-direction: column; gap: 10px; }
+  #card:not(.plain) {
+    position: absolute;
+    top: 5px;
+    left: 28px;
+    width: 380px;
+    padding: 12px;
+    background: var(--sheet);
+    border-radius: 18px;
+    box-shadow: inset 0 0 0 1px var(--hair), 0 10px 26px rgba(0, 0, 0, .45);
+  }
+  #card.wide:not(.plain) { width: 460px; }
+
+  header { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
+  h1 { flex: 1; font-size: 15px; font-weight: 600; line-height: 28px; }
+
+  form { display: flex; gap: 8px; height: 40px; padding: 5px 5px 5px 12px; border-radius: 12px; background: var(--hover); }
+  form:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
+  form input { flex: 1; min-width: 0; font-size: 14px; outline: 0; user-select: text; -webkit-user-select: text; }
+  form input::placeholder { color: var(--sub); }
+  form button { padding: 0 14px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; }
+
+  #presets { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+  #presets button { height: 28px; border-radius: 9px; background: var(--hover); font-size: 12px; font-weight: 600; text-align: center; }
+  #presets button:hover { background: var(--accent-soft); }
+
+  #month { display: flex; align-items: center; justify-content: space-between; }
+  #monthName { flex: 1; font-size: 15px; font-weight: 600; text-align: center; }
+  #month .glyph:disabled { visibility: hidden; }
+  #weekdays, #days { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; }
+  #weekdays { margin-top: 4px; font-size: 11px; line-height: 18px; color: var(--sub); }
+  #days button { position: relative; width: 30px; height: 30px; justify-self: center; border-radius: 50%; text-align: center; font-variant-numeric: tabular-nums; }
+  #days button.other { color: var(--sub); opacity: .45; }
+  #days button:hover, #days button.picked { background: var(--accent-soft); }
+  #days button.picked { box-shadow: inset 0 0 0 1px var(--accent); }
+  #days button.today { background: var(--accent); color: var(--ink); font-weight: 700; }
+  #days button.marked::after { content: ""; position: absolute; left: calc(50% - 2px); bottom: 3px; width: 4px; height: 4px; border-radius: 2px; background: currentColor; }
+
+  #lines, #error, #weather, footer { padding: 0 4px; font-size: 12px; overflow-wrap: anywhere; }
+  #lines { display: grid; gap: 4px; user-select: text; -webkit-user-select: text; }
+  #error { color: var(--alert); }
+  #weather button, footer { color: var(--sub); }
+  #weather button { font-size: 11px; }
+  #weather button:hover { color: var(--text); text-decoration: underline; }
+
+  /* At the full height only the list gives way. */
+  #card > :not(#list) { flex: none; }
+  #list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  #list h2 { padding: 0 4px 4px; font-size: 12px; font-weight: 600; display: flex; justify-content: space-between; gap: 12px; }
+  #list h2 span { font-weight: 400; color: var(--sub); }
+  #list h2:not(:first-child) { margin-top: 12px; }
+
+  .row { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 5px 8px; border-radius: 11px; }
+  .row.selected, .row:has(.main:hover) { background: var(--hover); }
+  .row.running { opacity: .45; }
+  .check { flex: none; width: 18px; height: 18px; border: 1.5px solid currentColor; border-radius: 6px; text-align: center; font-size: 12px; line-height: 15px; }
+  .check:hover { background: var(--hover); }
+  .check[aria-checked="true"] { background: var(--green); border-color: var(--green); color: var(--ink); }
+  .check:not([aria-checked="true"]):not(:hover) span { visibility: hidden; }
+  .row:has([aria-checked="true"]) .title { color: var(--sub); text-decoration: line-through; }
+  .icon { flex: none; width: 18px; text-align: center; font-size: 15px; }
+  .main { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto; column-gap: 12px; align-items: baseline; }
+  .title, .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .title { font-weight: 600; }
+  .detail.tall { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+  /* The narrow panels are short enough to give a long title a second line. */
+  #card:not(.wide) .title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+  .meta { font-size: 12px; font-variant-numeric: tabular-nums; }
+  .detail { grid-column: 1 / -1; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .meter { grid-column: 1 / -1; height: 7px; margin: 6px 0 4px; border-radius: 4px; background: var(--track); overflow: hidden; }
+  .meter i { display: block; height: 100%; border-radius: 4px; background: currentColor; transition: width .7s var(--glide); }
+  #empty { padding: 14px 0; text-align: center; color: var(--sub); }
+
+  /* The island grows from the date and time around the camera. */
+  #island { position: absolute; top: 0; left: 50%; translate: -50% 0; border-radius: 0 0 14px 14px; background: #000; overflow: hidden; transition: width .5s var(--glide), height .5s var(--glide), border-radius .4s, box-shadow .3s, background-color .3s; }
+  #island.grown { border-radius: 0 0 24px 24px; box-shadow: 0 0 0 1px var(--hair), 0 10px 26px rgba(0, 0, 0, .45); }
+  .no-notch #island { top: calc((var(--bar) - 30px) / 2); border-radius: 15px; background: var(--sheet); }
+  .no-notch #island.grown { border-radius: 20px; }
+  #head { width: 100%; }
+  .no-notch #head { justify-content: space-between; }
+  #body { position: absolute; top: var(--head); left: 50%; translate: -50% 0; opacity: 0; transition: opacity .2s; }
+  .grown #body { opacity: 1; transition: opacity .25s .12s; }
+
+  /* A layer of its own: WebKit left the old picture of a note behind when a
+     newer one pushed it down, as the line in it is animated in a layer too. */
+  .note { display: grid; grid-template-rows: 1fr; will-change: transform; transition: grid-template-rows .36s var(--glide), opacity .25s; }
+  .note:is(.new, .gone) { grid-template-rows: 0fr; opacity: 0; }
+  .note > div { position: relative; overflow: hidden; min-height: 0; display: grid; grid-template-columns: 38px 1fr 24px; gap: 0 12px; padding: 0 14px; }
+  .note > div::before, .note > div::after { content: ""; grid-column: 1 / -1; height: 10px; }
+  .note > div::after { height: 14px; }
+  .mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--accent-soft); color: var(--accent); }
+  .mark .g { font-size: 18px; }
+  .note.alert .mark { background: var(--alert-soft); color: var(--alert); }
+  .note.good .mark { background: color-mix(in srgb, var(--green) 24%, transparent); color: var(--green); }
+  .what { display: grid; gap: 1px; min-width: 0; align-content: start; overflow-wrap: anywhere; }
+  .what small { color: var(--sub); font-size: 11.5px; }
+  .what strong { font-size: 14px; font-weight: 600; }
+  .what p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+  .dismiss { width: 24px; height: 24px; border-radius: 8px; color: var(--sub); text-align: center; }
+  .dismiss:hover { background: var(--hover); color: var(--text); }
+  .actions { display: flex; gap: 7px; padding-top: 9px; }
+  .actions button, #history header button { padding: 5px 12px; border-radius: 9px; background: var(--hover); font-size: 12px; font-weight: 600; }
+  .actions button:hover, #history header button:not(:disabled):hover { background: var(--accent); color: var(--ink); }
+  .life { position: absolute; left: 14px; right: 14px; bottom: 5px; height: 2px; border-radius: 1px; background: var(--accent); transform-origin: left; animation: life 7s linear forwards; }
+  .held .life { animation-play-state: paused; }
+  @keyframes life { to { transform: scaleX(0); } }
+
+  /* The calendar with the past notifications beside it */
+  #centre { display: grid; grid-template-columns: 320px 1fr; gap: 26px; padding: 8px 18px 18px; }
+  #home { display: flex; min-height: 0; }
+  #home #card { flex: 1; min-width: 0; }
+  #home #cardHeader { display: none; } /* the month's name is its title */
+  #history { display: flex; flex-direction: column; min-height: 0; }
+  #history h1 { flex: 1; }
+  #history header { gap: 7px; }
+  #history header button[aria-pressed="true"] { background: var(--accent); color: var(--ink); }
+  #history header button:disabled { opacity: .45; }
+  #past { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  #past .note > div { padding: 0 4px; }
+  #past .note > div::after { height: 4px; }
+  .none { padding: 8px 4px 2px; color: var(--sub); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .life { animation-duration: 7s !important; }
+  }
+</style>
+
+<body>
+  <div id="island" hidden>
+    <div id="head" class="head"></div>
+    <div id="body">
+      <div id="notes"></div>
+      <div id="centre" hidden>
+        <div id="home"></div>
+        <section id="history">
+          <header>
+            <h1>Notifications</h1>
+            <button id="silent" type="button" aria-pressed="false">Do not disturb</button>
+            <button id="clear" type="button">Clear all</button>
+          </header>
+          <div id="past"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <main id="card" hidden>
+    <header id="cardHeader">
+      <h1 id="title"></h1>
+      <span id="status"></span>
+      <button id="refresh" type="button" class="glyph tone-subdued" title="Refresh" aria-label="Refresh">&#xf0450;</button>
+    </header>
+    <form id="form">
+      <input id="input" autocomplete="off" autocorrect="off" spellcheck="false">
+      <button id="submit"></button>
+    </form>
+    <div id="presets"></div>
+    <div id="calendar">
+      <div id="month">
+        <button type="button" id="earlier" class="glyph" title="Previous month" aria-label="Previous month">&#xf0141;</button>
+        <button type="button" id="monthName" title="Back to today"></button>
+        <button type="button" id="later" class="glyph" title="Next month" aria-label="Next month">&#xf0142;</button>
+      </div>
+      <div id="weekdays"></div>
+      <div id="days"></div>
+    </div>
+    <div id="weather" hidden></div>
+    <p id="error" role="alert"></p>
+    <div id="lines"></div>
+    <div id="list"></div>
+    <p id="empty"></p>
+    <footer id="footer"></footer>
+  </main>
+
+  <script src="icons.js"></script>
+  <script src="shared.js"></script>
+  <script src="sheet.js"></script>
+</body>
+</html>

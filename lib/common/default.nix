@@ -46,7 +46,7 @@ rec {
 
   # macOS auto-upgrade (modules/darwin/auto-upgrade). The launchd agent logs
   # every run to `log` and records each finished run's outcome in
-  # `statusFile`, which the SketchyBar upgrade warning reads.
+  # `statusFile`, which the bar's upgrade warning (modules/home/mac-bar) reads.
   darwinAutoUpgrade = {
     log = "${user.homeDir { isDarwin = true; }}/Library/Logs/auto-upgrade.log";
     statusFile = "${user.homeDir { isDarwin = true; }}/.local/state/auto-upgrade/status.json";
@@ -54,7 +54,7 @@ rec {
 
   # macOS backup (modules/darwin/backup). Its jobs log to `log` and record
   # each finished run's outcome in `statusFile`, in the shape above, which the
-  # SketchyBar backup warning reads.
+  # bar's backup warning reads.
   darwinBackup = {
     log = "/var/log/mac-backup.log";
     statusFile = "/var/db/mac-backup/status.json";
@@ -200,9 +200,8 @@ rec {
     # 7.5:1 on the true-black background but only 2.5:1 on Latte's base, while
     # this reaches 4.7:1. See docs/theming.md.
     accentLight = "#176fb3";
-    # `accent` behind an alpha byte, for the two formats here that take one in
-    # front of the colour: Qt's "#AARRGGBB" (prefix "#") and SketchyBar's
-    # "0xAARRGGBB" (prefix "0x"). `alpha` is two hex digits.
+    # `accent` behind an alpha byte, as Qt's "#AARRGGBB" (prefix "#") takes it.
+    # `alpha` is two hex digits.
     accentWithAlpha = prefix: alpha: prefix + alpha + builtins.substring 1 6 stylix.accent;
 
     # A Ghostty theme (`programs.ghostty.themes.<name>`) as "#rrggbb" strings

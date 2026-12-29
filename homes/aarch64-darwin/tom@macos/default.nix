@@ -20,10 +20,10 @@ in
   tomkoreny.herdr-app.enable = true;
   # Its remote service is switched on in systems/aarch64-darwin/macos.
   tomkoreny.tern.enable = true;
-  # Status island in the menu bar: Notion todos, Polaris tasks, timers, herdr, AI usage.
-  tomkoreny.sketchybar.enable = true;
+  # The bar around the notch: workspaces, agents, timers, AI limits, tasks.
+  tomkoreny.mac-bar.enable = true;
   # This Mac is backed up (systems/aarch64-darwin/macos), so the bar watches it.
-  tomkoreny.sketchybar.backupWarning = true;
+  tomkoreny.mac-bar.backupWarning = true;
   # Tiling with Caps Lock as Super, mirroring the Hyprland binds.
   tomkoreny.aerospace.enable = true;
   # The Waveshare bar panel to the left shows a BetterDisplay stream of the

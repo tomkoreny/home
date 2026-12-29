@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What the panels behind the desktop bars' items show, and what they do.
 
-The Quickshell bar (BarPanel.qml) and the macOS bar (panel.html) draw the same
+The Quickshell bar (BarPanel.qml) and the macOS bar (sheet.js) draw the same
 panels from the same description, a model:
 
   title, status, tone, wide     the header; `wide` for rows with long titles
@@ -175,14 +175,23 @@ def show_in_app(show_window: list[str], focus: list[str]) -> None:
     (measured from a cold start: no window at 0 s, "no running terminal" at
     0.6 s, shown at 1.3 s), so the request is repeated until it is taken.
     """
-    subprocess.run(show_window, check=False)
+    if sys.platform == "darwin":
+        # The Mac bar keeps this process running. Its stdout is the feed,
+        # and a failed launch must reach the page as a command result.
+        act(show_window, timeout=10)
+    else:
+        subprocess.run(show_window, check=False)
     deadline = time.monotonic() + 10
     while True:
         try:
             shown = subprocess.run(focus, capture_output=True, timeout=10, check=False).returncode == 0
         except (OSError, subprocess.TimeoutExpired):
             shown = False
-        if shown or time.monotonic() >= deadline:
+        if shown:
+            return
+        if time.monotonic() >= deadline:
+            if sys.platform == "darwin":
+                raise ActionFailed("Could not bring the agent to the front")
             return
         time.sleep(0.3)
 
@@ -259,6 +268,10 @@ def agents() -> tuple[dict, dict | None, dict]:
     snapshot = (payload or {}).get("result", {}).get("snapshot")
     terminals = app_terminals()
     tern = run_json([CONFIG["ternAgents"]], timeout=10) if CONFIG["ternAgents"] else None
+    return agent_model(snapshot, terminals, tern)
+
+
+def agent_model(snapshot: dict | None, terminals: list | None, tern: list | None) -> tuple[dict, dict | None, dict]:
     if snapshot is None and terminals is None and tern is None:
         return {"title": "Agents", "empty": "Neither Herdr nor Tern is running"}, None, {}
 
@@ -744,9 +757,9 @@ def alert_summary(alerts: list[dict]) -> dict:
     }
 
 
-def homelab_alerts() -> dict:
+def homelab_alerts(config: str = "~/.kube/homelab-talos.yaml") -> dict:
     # Never use kubectl's current context: it often points at a work cluster.
-    config = os.path.expanduser("~/.kube/homelab-talos.yaml")
+    config = os.path.expanduser(config)
     if not os.access(config, os.R_OK):
         return {"error": "The homelab kubeconfig is not readable"}
     get = [CONFIG["kubectl"], "--kubeconfig", config, "--request-timeout=8s", "get", "--raw"]
@@ -771,7 +784,11 @@ def perform(widget: str, action: str, *arguments: str) -> bool:
     """Carry out a panel's command; whether it can have changed the panel."""
     if action == "open":
         if arguments[0]:
-            detach([*CONFIG["openUrl"], arguments[0]])
+            command = [*CONFIG["openUrl"], arguments[0]]
+            if sys.platform == "darwin":
+                act(command, timeout=10)
+            else:
+                detach(command)
         return False
     if widget == "herdr":
         open_agent(action, *arguments)

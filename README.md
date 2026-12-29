@@ -9,7 +9,7 @@ timers and task lists when I sit down at either one.
 On Linux, I can open the launcher and type `timer 20m pasta`. The
 [Quickshell bar](modules/home/quickshell-bar/) handles the input and shows the
 countdown. The [timer service](modules/home/bar-backends/timer-backend.py)
-keeps track of the time. On macOS, [SketchyBar](modules/home/sketchybar/)
+keeps track of the time. On macOS, [the bar there](modules/home/mac-bar/)
 uses that same Python code. Each machine keeps its own timers.
 
 The [desktop widget guide](docs/widgets.md) covers the launcher, task lists,

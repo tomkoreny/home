@@ -3,7 +3,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick
 
-// The panel behind the bar's items, the macOS bar's sketchybar/panel.html in
+// The panel behind the bar's items, the macOS bar's mac-bar/page/sheet.js in
 // QML. bar-backends/panels.py describes what each panel shows; the two pages
 // only draw it, with the same sizes, so a change to one belongs in the other.
 Scope {

@@ -1,7 +1,7 @@
 # A long-running macOS GUI session's launchd domain can drop into
 # "on-demand-only" mode. Agents bootstrapped while it is in that mode are parked
 # at `pended nondemand spawn = speculative`: RunAtLoad is ignored and they stay
-# stopped until something demands them, which for SketchyBar never happens. On
+# stopped until something demands them, which for the bar never happens. On
 # 2026-10-14 an auto-upgrade switch reloaded SketchyBar and sops-nix this way
 # and left both stopped (launchd: "pending spawn, domain in on-demand-only
 # mode"); only a reboot or an explicit kickstart clears it.

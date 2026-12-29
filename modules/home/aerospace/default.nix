@@ -14,10 +14,10 @@ let
   tomlFormat = pkgs.formats.toml { };
   mod = "ctrl-alt-cmd";
   bin = "${config.home.profileDirectory}/bin";
-  withBar = config.tomkoreny.sketchybar.enable;
-  # Workspace strip refresh for the SketchyBar module; moves do not change the
-  # focused workspace, so exec-on-workspace-change alone misses them.
-  notifyBar = lib.optional withBar "exec-and-forget sketchybar --trigger aerospace_workspace_change";
+  withBar = config.tomkoreny.mac-bar.enable;
+  # Workspace refresh for the mac-bar module; moves do not change the focused
+  # workspace, so exec-on-workspace-change alone misses them.
+  notifyBar = lib.optional withBar "exec-and-forget mac-bar refresh spaces";
 
   workspaces = map toString (lib.range 1 10);
   # Keys 1..9 and 0 select workspaces 1..10, like the Hyprland loop.
@@ -156,8 +156,7 @@ in
         # windows keep a 4pt gap between them (Hyprland gaps_in 2 per side).
         # The top gap counts from the usable area, which on the notched
         # built-in display starts 32pt down (measured) under a 38pt bar. The
-        # SketchyBar module shows the bar on the main display only, so other
-        # displays get no top gap.
+        # bar is on the main display only, so other displays get no top gap.
         gaps = {
           inner.horizontal = 4;
           inner.vertical = 4;
@@ -178,7 +177,7 @@ in
         exec-on-workspace-change = lib.optionals withBar [
           "/bin/bash"
           "-c"
-          "sketchybar --trigger aerospace_workspace_change"
+          "mac-bar refresh spaces"
         ];
         on-focus-changed = notifyBar;
 
@@ -219,13 +218,13 @@ in
         }
         // lib.optionalAttrs withBar {
           # Bar panels standing in for the Quickshell launcher/manager binds.
-          "${mod}-h" = "exec-and-forget bar-panel toggle herdr";
-          "${mod}-k" = "exec-and-forget bar-panel toggle clock";
-          "${mod}-t" = "exec-and-forget bar-panel toggle todos";
-          "${mod}-shift-t" = "exec-and-forget bar-panel show todos";
+          "${mod}-h" = "exec-and-forget mac-bar toggle herdr";
+          "${mod}-k" = "exec-and-forget mac-bar toggle clock";
+          "${mod}-t" = "exec-and-forget mac-bar toggle todos";
+          "${mod}-shift-t" = "exec-and-forget mac-bar show todos";
         }
         // lib.optionalAttrs (withBar && config.tomkoreny.bar-backends.workTasks.enable) {
-          "${mod}-w" = "exec-and-forget bar-panel toggle work";
+          "${mod}-w" = "exec-and-forget mac-bar toggle work";
         }
         // lib.listToAttrs (
           lib.concatMap (name: [

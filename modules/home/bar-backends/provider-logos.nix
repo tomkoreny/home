@@ -1,5 +1,5 @@
 # White-on-transparent provider logos for the AI usage widget, shared by the
-# Quickshell (SVG) and SketchyBar (rasterised) bars.
+# Linux and macOS bars.
 pkgs: {
   anthropic = pkgs.fetchurl {
     url = "https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.94.0/icons/anthropic.svg";

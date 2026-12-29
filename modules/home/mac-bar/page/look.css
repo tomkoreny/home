@@ -1,0 +1,80 @@
+/* The colours and shapes of the Linux bar (quickshell-bar/Look.qml), for both
+   pages. What is behind the glass is blurred by mac-bar.m, which is told where
+   the capsules are. */
+:root {
+  --accent: @accent@;
+  --accent-soft: color-mix(in srgb, @accent@ 28%, transparent);
+  --text: #e3e8fb;
+  --sub: #b4bcdc;
+  --alert: #ff97b2;
+  --alert-soft: rgba(243, 139, 168, .26);
+  --warn: #fab387;
+  --ink: #11111b;
+  --mauve: #d0b0fa;
+  --green: #a6e3a1;
+  --yellow: #f9e2af;
+  --glass: rgba(20, 18, 34, .6);
+  --sheet: rgba(20, 18, 34, .94);
+  --hair: rgba(227, 232, 251, .14);
+  --track: rgba(227, 232, 251, .22);
+  --hover: rgba(227, 232, 251, .1);
+  --spring: cubic-bezier(.3, 1.35, .45, 1);
+  --glide: cubic-bezier(.2, .9, .25, 1);
+  /* Set by the page from what the display has. */
+  --bar: 38px;
+  --notch: 185px;
+  --head: 32px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; background: transparent; overflow: hidden; }
+body {
+  color: var(--text);
+  font: 13px/1.35 "@fontFamily@", -apple-system, sans-serif;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+button, input { font: inherit; color: inherit; border: 0; background: none; text-align: left; }
+button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+
+.g { font-style: normal; font-size: 13px; line-height: 1; }
+.svg { display: inline-flex; }
+.svg svg { width: 14px; height: 14px; }
+
+/* Digits that roll to their new value (shared.js) */
+.roll { display: inline-flex; line-height: 1.2em; }
+.roll .d { height: 1.2em; overflow: hidden; }
+.roll .d > span { display: block; transition: transform .48s var(--glide); }
+.roll i { display: block; height: 1.2em; font-style: normal; }
+
+/* A level, with a notch for how much time is left */
+.gauge { position: relative; display: block; width: 42px; height: 5px; border-radius: 3px; background: var(--track); }
+.gauge > span { display: block; height: 100%; border-radius: 3px; background: var(--hue, var(--mauve)); transition: width .7s var(--glide), background-color .4s; }
+.gauge > i { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); }
+.gauge.warn > span { background: var(--warn); }
+.gauge.alert > span { background: var(--alert); }
+
+.pill { display: inline-block; max-width: 0; padding: 3px 0; border-radius: 6px; background: var(--alert); color: var(--ink); font-size: 11px; font-weight: 700; opacity: 0; scale: .4; margin-left: -6px; transition: max-width .3s, padding .3s, margin .3s, opacity .2s, scale .35s var(--spring); }
+.pill.shown { max-width: 30px; padding: 3px 6px; opacity: 1; scale: 1; margin-left: 0; }
+
+/* The date and time around the camera. Black, so that the notch is part of it;
+   without a notch it is one more capsule. */
+.head { display: flex; align-items: center; height: var(--head); font-size: 13px; font-weight: 600; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.head > div { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 15px; }
+.head > .camera { flex: none; width: var(--notch); padding: 0; }
+.head > :last-child { justify-content: flex-end; }
+.head .date { overflow: hidden; text-overflow: ellipsis; line-height: 1.3; color: var(--sub); }
+.head .date.soon { color: var(--warn); }
+.head .date.when { flex: none; margin-left: -4px; }
+.head .time { font-weight: 700; }
+.head .unread { display: flex; gap: 4px; align-items: center; justify-content: center; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--ink); font-size: 11px; font-weight: 700; }
+.head .unread .g { font-size: 11px; }
+.no-notch .head > .camera { display: none; }
+.no-notch .head > div { flex: none; }
+.no-notch .head > :last-child { padding-left: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}

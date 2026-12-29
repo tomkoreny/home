@@ -17,8 +17,8 @@ Use six-digit `#RRGGBB` values. New themed modules should import
 `common.stylix.background` and `common.stylix.accent` instead of hard-coding
 another background or accent. For a translucent accent,
 `common.stylix.accentWithAlpha` puts an alpha byte in front of it: the
-Quickshell bar and OSD (`"#"`, Qt's `#AARRGGBB`) and SketchyBar (`"0x"`) take
-their accent tints and borders from it.
+Quickshell bar and OSD (`"#"`, Qt's `#AARRGGBB`) take their accent tints and
+borders from it. The macOS bar mixes its own in CSS.
 
 The shared Stylix configuration maps the background to Base16 `base00` and the
 accent to `base0D`, the blue and primary accent slot. This propagates them to

@@ -32,7 +32,7 @@ let
   #
   # Each finished run's outcome, with the commit it was for, lands in
   # statusFile in the same shape as the NixOS recorder
-  # (systems/x86_64-linux/nixos), and SketchyBar shows a warning when the last
+  # (systems/x86_64-linux/nixos), and the bar shows a warning when the last
   # run failed, none has finished for a day, or there is no record at all two
   # hours after boot. Skipped runs (no checkout, dirty checkout, no network)
   # are not recorded, so a checkout left dirty or a Mac kept offline surfaces

@@ -189,7 +189,7 @@ let
       ternAgents = lib.optionalString config.tomkoreny.tern.enable (lib.getExe ternAgentsHelper);
       calendar = calendarFile;
       inherit calendarMonths;
-      kubectl = lib.optionalString (!isDarwin) (lib.getExe pkgs.kubectl);
+      kubectl = lib.getExe pkgs.kubectl;
       openUrl = [ (if isDarwin then "/usr/bin/open" else lib.getExe' pkgs.xdg-utils "xdg-open") ];
       showHerdrApp =
         if isDarwin then
@@ -219,8 +219,8 @@ let
           ];
     }
   );
-  # The macOS bar runs these every second or two, so the module is compiled
-  # here; unchecked, as the store's timestamps would make it look outdated.
+  # The Mac feed imports the timer and weather collectors in process. Compile
+  # unchecked, as the store's timestamps would make the modules look outdated.
   panels =
     pkgs.runCommand "bar-panels"
       {
@@ -230,6 +230,10 @@ let
       ''
         mkdir -p "$out/lib/bar-panels" "$out/bin"
         substitute ${./panels.py} "$out/lib/bar-panels/panels.py" --replace-fail '@config@' '${panelsConfig}'
+        ${lib.optionalString isDarwin ''
+          cp ${./timer-backend.py} "$out/lib/bar-panels/timer_backend.py"
+          cp ${./weather.py} "$out/lib/bar-panels/weather.py"
+        ''}
         ${pkgs.python3}/bin/python3 -m compileall -q --invalidation-mode unchecked-hash "$out/lib/bar-panels"
         makeWrapper ${pkgs.python3}/bin/python3 "$out/bin/bar-panels" \
           --add-flags "$out/lib/bar-panels/panels.py"
