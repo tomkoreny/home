@@ -51,17 +51,15 @@ def output(*command: str) -> str:
 # --- AeroSpace and the Dock --------------------------------------------------
 
 
-def dock_badges(apps: list[str], output: str) -> set[str]:
-    # Each `info -only StatusLabel` prints one property, including [ NULL ]
-    # for an empty badge. Don't shift badges onto other apps if one quit.
-    labels = re.findall(r'"StatusLabel"\s*=\s*(\{[^}]*\}|\[ NULL \]|[^\n]*)', output)
-    if len(labels) != len(apps):
-        return set()
+def dock_badges(output: str) -> set[str]:
+    # macOS 27 answers for several apps in an order of its own and leaves out
+    # one that has quit, so each block has to name its app.
     unread = set()
-    for app, status in zip(apps, labels):
-        badge = re.search(r'"label"\s*=\s*"([^"]*)"', status)
-        if badge and badge[1].strip() not in ("", "0"):
-            unread.add(app)
+    for block in re.split(r"\n\s*\n", output):
+        app = re.search(r'bundleID"?\s*=\s*"([^"]+)"', block)
+        badge = re.search(r'"label"\s*=\s*"([^"]*)"', block)
+        if app and badge and badge[1].strip() not in ("", "0"):
+            unread.add(app[1])
     return unread
 
 
@@ -107,8 +105,8 @@ def mark_apps(spaces: list) -> None:
     # bundle even when several workspaces contain windows of it.
     command = ["/usr/bin/lsappinfo"]
     for bundle in apps:
-        command.extend(("info", "-only", "StatusLabel", "-app", bundle))
-    unread = dock_badges(apps, output(*command))
+        command.extend(("info", "-only", "bundleID,StatusLabel", "-app", bundle))
+    unread = dock_badges(output(*command))
     for space in spaces:
         focused = None
         if space["focused"] and space["apps"]:
@@ -166,6 +164,16 @@ def tern_agents() -> list | None:
         }
         for row in rows
     ]
+
+
+def reachable(kubeconfig: Path) -> bool:
+    # Away from home kubectl would wait for its timeout, every minute.
+    try:
+        host, port = re.search(r"server: https://([^:/\s]+):(\d+)", kubeconfig.read_text()).groups()
+        socket.create_connection((host, int(port)), timeout=2).close()
+    except (OSError, AttributeError):
+        return False
+    return True
 
 
 # --- Other bar and panel data ------------------------------------------------
@@ -434,7 +442,7 @@ class Feed:
         config = Path.home() / ".kube/homelab-talos.yaml"
         if not config.is_file():
             config = Path.home() / "WebstormProjects/homelab-services/.ai/generated/proxmox-lab/kubeconfig"
-        result = panels.homelab_alerts(str(config))
+        result = panels.homelab_alerts(str(config)) if reachable(config) else {}
         count = result.get("count", 0)
         bar = {"text": f"{count} homelab alert{'s' if count != 1 else ''}"} if count else None
         self.publish("homelab", bar, result.get("panel"))

@@ -45,9 +45,9 @@ WINDOWS = [
     {"workspace": "2", "window-layout": "macos_native_minimized", "app-name": "Finder", "app-bundle-id": "com.apple.finder"},
     {"workspace": "3", "window-layout": "h_tiles", "app-name": "Mail", "app-bundle-id": "com.apple.mail"},
 ]
-# Recorded individual lsappinfo responses for Finder and Slack, in that order:
+# Slack's label as lsappinfo printed it here, with the line that names the app:
 # https://slack.green/en/blog/slack-red-dot-wont-go-away
-BADGES = '"StatusLabel"=[ NULL ]\n"StatusLabel"={ "label"="13" }\n'
+BADGES = 'bundleID="com.apple.finder"\n\n"StatusLabel"={ "label"="13" }\nbundleID="com.tinyspeck.slackmacgap"\n'
 
 
 class MacOutputTests(unittest.TestCase):
@@ -68,9 +68,14 @@ class MacOutputTests(unittest.TestCase):
         self.assertEqual([s["id"] for s in feed.spaces_bar(WORKSPACES, [])["spaces"]], ["2"])
 
     def test_non_numeric_badge_and_quitting_app(self):
-        rows = '"StatusLabel"={ "label"="0" }\n"StatusLabel"={ "label"="•" }\n'
-        self.assertEqual(feed.dock_badges(["mail", "chat"], rows), {"chat"})
-        self.assertEqual(feed.dock_badges(["mail", "finder", "chat"], rows), set())
+        # The first block is as macOS 27.0.1 prints an app without a badge. How
+        # it prints one with a badge has not been seen there yet.
+        rows = (
+            '[ NULL ]  ASN:0x0-0x5e11e0c: (in front) \n    bundleID="finder"\n    bundle path=[ NULL ] \n'
+            ' !cgsConnection !signalled type=[ NULL ]  flavor=[ NULL ]  Version=[ NULL ]  Arch=!!none \n\n'
+            '"StatusLabel"={ "label"="•" }\n    bundleID="chat"\n\n    bundleID="mail"\n"StatusLabel"={ "label"="0" }\n'
+        )
+        self.assertEqual(feed.dock_badges(rows), {"chat"})
 
     def test_pmset_estimate_depends_on_direction_not_just_percentage(self):
         # pmset -g batt, including the AC hold and no-estimate cases from
@@ -235,9 +240,16 @@ class FeedTests(unittest.TestCase):
         self.assertEqual([a["command"] for a in self.notes()[0]["actions"]], [["timers", "add", "5m toast"], []])
         self.assertIsNone(self.feed.next_deadline)
 
+    def test_a_server_out_of_reach_starts_no_kubectl(self):
+        with mock.patch.object(feed, "reachable", return_value=False), mock.patch.object(panels, "homelab_alerts") as ask:
+            self.feed.homelab()
+        ask.assert_not_called()
+        self.assertEqual([line["bar"] for line in self.lines], [None])
+
     def test_warnings_do_not_light_the_homelab_word(self):
         warning = {"count": 0, "panel": {"status": "3 firing"}}
-        with mock.patch.object(panels, "homelab_alerts", side_effect=[warning, {**warning, "count": 1}, {"error": "offline"}]):
+        with mock.patch.object(feed, "reachable", return_value=True), \
+                mock.patch.object(panels, "homelab_alerts", side_effect=[warning, {**warning, "count": 1}, {"error": "offline"}]):
             for _ in range(3):
                 self.feed.homelab()
         self.assertEqual([line["bar"] for line in self.lines], [None, {"text": "1 homelab alert"}, None])
