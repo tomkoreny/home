@@ -142,8 +142,7 @@ def tern_agents() -> list | None:
     # The same two sources as tern-agents: only open windows know about
     # remote agents and unseen replies. With none open, ask the daemon.
     tern = CONFIG["tern"]
-    path = os.environ.get("TERN_DAEMON_SOCKET") or Path.home() / "Library/Application Support/Tern/daemon.sock"
-    if not tern or not Path(path).is_socket():
+    if not tern or not Path(panels.tern_socket()).is_socket():
         return None
     rows = panels.run_json([tern, "agents", "--all-windows", "--json"], timeout=10, quiet=True)
     if rows is None:

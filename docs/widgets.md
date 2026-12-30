@@ -599,7 +599,7 @@ behind them, because the frosted materials of macOS hide nearly all of it.
 
 Clicking an agent on another machine opens the `tern://omp` link that Tern's
 "Copy link to chat" makes, because `tern focus` takes only the blocks of its own
-machine. This needs exactly one machine in `tern remote hosts`.
+machine. `tern ctl state` says what that machine is called in the link.
 
 The wallpaper is the [Linux one](#wallpaper) on the main display, with the same
 pictures and shaders, under the icons on the desktop. It is drawn once for each

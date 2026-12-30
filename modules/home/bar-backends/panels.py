@@ -47,6 +47,7 @@ import sys
 import time
 import unicodedata
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from urllib.parse import quote, urlencode
 
 # Programs and paths, which differ between the hosts (see default.nix). An
@@ -302,7 +303,7 @@ def agent_model(snapshot: dict | None, terminals: list | None, tern: list | None
         place = "Tern, remote" if agent["host"] else "Tern"
         command = ["herdr", "tern", agent["window"], str(agent["pane"])]
         if agent["host"] and "file" in agent:
-            command.append(agent["file"])
+            command += [str(agent["host"]), agent["file"]]
         found.append((state, agent_row(state, agent["title"], agent["cwd"], place, command, agent["message"])))
 
     counts = {state: sum(1 for each, _ in found if each == state) for state, _, _ in AGENT_SECTIONS}
@@ -350,27 +351,38 @@ def open_agent(kind: str, *address: str) -> None:
     elif kind == "terminal":
         show_in_app(CONFIG["showHerdrApp"], [CONFIG["herdrApp"], "do", "agent.focus", "--terminal", *address])
     elif kind == "tern":
-        window, pane, *file = address
-        if file:
-            act([*CONFIG["openUrl"], remote_chat(file[0])], timeout=10)
+        window, pane, *remote = address
+        if remote:
+            act([*CONFIG["openUrl"], remote_chat(window, *remote)], timeout=10)
         else:
             show_in_app(CONFIG["showTern"], [CONFIG["tern"], "focus", "--window", window, pane])
 
 
-def remote_chat(file: str) -> str:
-    """The link Tern copies for a chat on another machine.
+def tern_socket() -> str:
+    return os.environ.get("TERN_DAEMON_SOCKET") or f"{Path.home()}/Library/Application Support/Tern/daemon.sock"
+
+
+def remote_chat(window: str, host: str, file: str) -> str:
+    """The link Tern copies for a chat on another machine, on macOS.
 
     `tern focus` takes only the blocks of its own machine. The link finds a
     chat by its session file wherever it has moved to, so the block's number,
-    which must be there, may be any. Tern numbers the machines of its agents
-    without naming them, hence the need for there to be one.
+    which must be there, may be any. It names the machine as the window does
+    ("tom@nixos"), and an agent has only the number of its machine there.
+    Outside a block `tern ctl` needs the variables of one to find the window;
+    the block need not exist.
     """
-    hosts = subprocess.run(
-        [CONFIG["tern"], "remote", "hosts"], capture_output=True, text=True, timeout=10, check=False
-    ).stdout.split()
-    if not file or len(hosts) != 1:
-        raise ActionFailed("The bar cannot tell which chat this is on the other computer")
-    return "tern://omp?" + urlencode({"v": 1, "host": hosts[0], "pane": 0, "session": file}, quote_via=quote, safe="")
+    variables = {**os.environ, "TERN_PANE": "1", "TERN_PANE_SOCKET": tern_socket(), "TERN_WINDOW_KEY": window}
+    try:
+        state = subprocess.run(
+            [CONFIG["tern"], "ctl", "state"], env=variables, capture_output=True, text=True, timeout=10, check=False
+        )
+        name = json.loads(state.stdout)["hosts"]["hosts"][int(host)]["name"]
+    except (OSError, subprocess.TimeoutExpired, ValueError, LookupError) as error:
+        raise ActionFailed("Tern did not say which computer this chat is on") from error
+    if not file:
+        raise ActionFailed("This chat has not been saved yet, so Tern has no link to it")
+    return "tern://omp?" + urlencode({"v": 1, "host": name, "pane": 0, "session": file}, quote_via=quote, safe="")
 
 
 # --- timers ------------------------------------------------------------------

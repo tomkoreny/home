@@ -173,18 +173,22 @@ class FeedTests(unittest.TestCase):
              mock.patch.object(panels, "run_json", side_effect=samples):
             for _ in samples:
                 self.feed.herdr()
-        command = ["herdr", "tern", "work", "3", "/home/a b/plan.jsonl"]
+        command = ["herdr", "tern", "work", "3", "1", "/home/a b/plan.jsonl"]
         self.assertEqual([note["actions"][0]["command"] for note in self.notes()], [command] * 2)
         self.assertEqual(self.notes()[0]["text"], "Ready?")
 
-        for hosts, link in (("tom@desk\n", "tern://omp?v=1&host=tom%40desk&pane=0&session=%2Fhome%2Fa%20b%2Fplan.jsonl"), ("a\nb\n", None)):
+        known = '{"ok":true,"hosts":{"hosts":[{"name":"mac"},{"name":"tom@desk"}]}}'
+        link = "tern://omp?v=1&host=tom%40desk&pane=0&session=%2Fhome%2Fa%20b%2Fplan.jsonl"
+        for answer, clicked, opened in (
+            (known, command, link), (known, [*command[:5], ""], None), ('{"ok":false}', command, None), ("", command, None),
+        ):
             with mock.patch.object(panels, "act") as act, mock.patch.dict(feed.CONFIG, tern="tern", openUrl=["open"]), \
-                 mock.patch.object(panels.subprocess, "run", return_value=mock.Mock(stdout=hosts)):
-                if link:
-                    panels.perform(*command)
-                    act.assert_called_once_with(["open", link], timeout=10)
+                 mock.patch.object(panels.subprocess, "run", return_value=mock.Mock(stdout=answer)):
+                if opened:
+                    panels.perform(*clicked)
+                    act.assert_called_once_with(["open", opened], timeout=10)
                 else:
-                    self.assertRaises(panels.ActionFailed, panels.perform, *command)
+                    self.assertRaises(panels.ActionFailed, panels.perform, *clicked)
 
     def test_waiting_and_finished_once_only_with_the_matching_open_action(self):
         terminal = {"address": "t4", "title": "Review", "turn": 2, "labels": {"herdr.seen": "1"}, "status": {"state": "idle"}}
