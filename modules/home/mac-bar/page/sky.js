@@ -221,6 +221,11 @@ const bar = (() => {
       gl.bufferData(gl.UNIFORM_BUFFER, block, gl.DYNAMIC_DRAW);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       canvas.classList.add("ready");
+      // What is behind the bar. Must follow the drawing at once: the canvas
+      // does not keep its pixels.
+      behind = new Uint8Array(canvas.width * 4);
+      gl.readPixels(0, canvas.height - Math.round(canvas.height / 60), canvas.width, 1, gl.RGBA, gl.UNSIGNED_BYTE, behind);
+      placeGlass();
       // Kept while the next change is near: at dusk, or while weather comes in.
       const settled = !changing && [now.day, now.dusk, now.light].every(value => value === 0 || value === 1);
       for (const [scene, texture] of textures) {
@@ -322,6 +327,30 @@ const bar = (() => {
   })();
   const mist = light => [70 + 140 * light, 72 + 143 * light, 100 + 122 * light];
 
+  /* ---- The glass of the bar's capsules ---- */
+  let capsules = [];
+  let behind = null; // a row of pixels at the height of the bar
+
+  // From 0 to 1, along a capsule.
+  function brightness(x, width) {
+    const scale = behind.length / 4 / innerWidth;
+    const end = Math.min(behind.length / 4, Math.ceil((x + width) * scale));
+    let sum = 0, count = 0;
+    for (let at = Math.max(0, Math.floor(x * scale)); at < end; at += 4, count++) {
+      sum += 0.3 * behind[at * 4] + 0.59 * behind[at * 4 + 1] + 0.11 * behind[at * 4 + 2];
+    }
+    return count ? sum / count / 255 : 0.5;
+  }
+  function placeGlass() {
+    const home = $("glass");
+    while (home.children.length < capsules.length) home.append(document.createElement("div"));
+    while (home.children.length > capsules.length) home.lastChild.remove();
+    capsules.forEach(({ x, y, width, height, radius }, index) => {
+      const sky = behind ? `;--sky:${brightness(x, width).toFixed(2)}` : "";
+      home.children[index].style.cssText = `left:${x}px;top:${y}px;width:${width}px;height:${height}px;border-radius:${radius}px${sky}`;
+    });
+  }
+
   function drawFog() {
     $("fog").hidden = weather.fog <= 0.01;
     $("fog").style.opacity = weather.fog;
@@ -377,12 +406,8 @@ const bar = (() => {
     },
     // Where the strip's capsules are, for each frame in which they move.
     glass(rects) {
-      const home = $("glass");
-      while (home.children.length < rects.length) home.append(document.createElement("div"));
-      while (home.children.length > rects.length) home.lastChild.remove();
-      rects.forEach(({ x, y, width, height, radius }, index) => {
-        home.children[index].style.cssText = `left:${x}px;top:${y}px;width:${width}px;height:${height}px;border-radius:${radius}px`;
-      });
+      capsules = rects;
+      placeGlass();
     },
     // For a look at another sky: bar.preview("rain", 22 * 60), and bar.preview() for the real one.
     preview(kind, minutes) {

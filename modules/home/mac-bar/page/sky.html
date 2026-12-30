@@ -13,8 +13,26 @@
   /* As in sky-wallpaper/Weather.qml, where it spans three displays. */
   #fog { top: 50%; height: 158%; translate: 0 -50%; background: linear-gradient(rgb(var(--mist) / .04), rgb(var(--mist) / .12) 18.4%, rgb(var(--mist) / .62) 65.8%, rgb(var(--mist) / .5) 81.6%, rgb(var(--mist) / .42)); }
   #flash { background: #cdd4ff; }
-  /* What is behind the bar's capsules, blurred as Hyprland does it on Linux. */
-  #glass div { inset: auto; backdrop-filter: blur(18px) saturate(1.7); -webkit-backdrop-filter: blur(18px) saturate(1.7); }
+  /* What is behind the bar's capsules, blurred as Hyprland does it on Linux.
+     The bar's text needs a sky at most .38 bright in dark mode, and at least
+     .62 in light mode. From `--sky`, what it is there, the glass first dims or
+     lights it, which keeps its colours, and tints it for the rest. */
+  #glass div {
+    inset: auto;
+    --dim: clamp(.6, .38 / max(.05, var(--sky, .5)), 1);
+    --lit: calc(var(--sky, .5) * var(--dim));
+    --filter: blur(10px) saturate(var(--rich, 1.6)) brightness(var(--dim));
+    backdrop-filter: var(--filter);
+    -webkit-backdrop-filter: var(--filter);
+    background: rgb(20 18 34 / calc(max(0, var(--lit) - .38) / max(.1, var(--lit) - .08)));
+  }
+  @media (prefers-color-scheme: light) {
+    #glass div {
+      --rich: 1.25;
+      --dim: clamp(1, .62 / max(.05, var(--sky, .5)), 1.5);
+      background: rgb(239 241 245 / calc(max(0, .62 - var(--lit)) / max(.1, .94 - var(--lit))));
+    }
+  }
 </style>
 <body>
   <canvas id="land"></canvas>

@@ -1,7 +1,7 @@
 /* The colours and shapes of the Linux bar (quickshell-bar/Look.qml), for both
    pages, and light ones for when macOS is in light mode. The glass is only a
-   tint here; sky.html blurs the wallpaper behind the capsules, as the frosted
-   materials of macOS are too opaque to see it through.
+   sheen here; sky.html blurs and tints the wallpaper behind the capsules, as
+   the frosted materials of macOS are too opaque to see it through.
    The island is part of the notch, which is black in both modes. */
 :root, body:not(.no-notch) #island {
   --accent: @accent@;
@@ -15,7 +15,7 @@
   --mauve: #d0b0fa;
   --green: #a6e3a1;
   --yellow: #f9e2af;
-  --glass: rgba(20, 18, 34, .56);
+  --glass: rgba(20, 18, 34, .12);
   --sheet: rgba(20, 18, 34, .94);
   --hair: rgba(227, 232, 251, .14);
   --track: rgba(227, 232, 251, .22);
@@ -39,7 +39,7 @@
     --mauve: #7a2fd6;
     --green: #2c7a1b;
     --yellow: #8f5c00;
-    --glass: rgba(239, 241, 245, .58);
+    --glass: rgba(255, 255, 255, .1);
     --sheet: rgba(239, 241, 245, .97);
     --hair: rgba(59, 62, 86, .12);
     --track: rgba(59, 62, 86, .2);
