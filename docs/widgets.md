@@ -587,12 +587,19 @@ it enables `tomkoreny.bar-backends` itself and reads
 `tomkoreny.bar-backends.workTasks` for the work provider.
 
 The launchd agent `org.nix-community.home.mac-bar` runs one program,
-`mac-bar.m`. It owns three windows and the frosted glass, and passes messages
+`mac-bar.m`. It owns three windows, and passes messages
 between its web pages and `feed.py`, which keeps running and prints a line when
 something has changed. `page/strip.html` is the bar, `page/sheet.html` is what
 opens from it, and `page/sky.html` is the wallpaper. Its log is
 `~/Library/Logs/mac-bar.log`. The bar follows light and dark mode; the notch and
 what grows out of it stay black.
+
+The bar draws only the tint of its capsules. `sky.html` blurs the wallpaper
+behind them, because the frosted materials of macOS hide nearly all of it.
+
+Clicking an agent on another machine opens the `tern://omp` link that Tern's
+"Copy link to chat" makes, because `tern focus` takes only the blocks of its own
+machine. This needs exactly one machine in `tern remote hosts`.
 
 The wallpaper is the [Linux one](#wallpaper) on the main display, with the same
 pictures and shaders, under the icons on the desktop. It is drawn once for each
@@ -776,7 +783,7 @@ does not prove QML interaction, monitor placement, focus, or compositor input.
 | `modules/home/quickshell-osd/default.nix` | OSD options, `desktop-osd`, and `quickshell-osd.service`. |
 | `modules/home/quickshell-osd/shell.qml` | Volume, brightness, media, and session overlays plus `tom-osd` IPC. |
 | `modules/home/mac-bar/default.nix` | macOS `tomkoreny.mac-bar` module: the pages and their icons, the program, the feed, the launchd agent, menu bar auto-hide. |
-| `modules/home/mac-bar/mac-bar.m` | The program: windows, glass, keyboard, app icons, and what makes the feed look again. |
+| `modules/home/mac-bar/mac-bar.m` | The program: windows, keyboard, app icons, and what makes the feed look again. |
 | `modules/home/mac-bar/feed.py` | Everything the macOS bar shows: schedules, state of each item, panels, notifications. |
 | `modules/home/mac-bar/page/strip.js` | The bar itself: workspaces, date and time, capsules. |
 | `modules/home/mac-bar/page/sheet.js` | What opens: panels, notifications, and the calendar that grows out of the notch. |

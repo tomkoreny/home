@@ -161,6 +161,7 @@ def tern_agents() -> list | None:
             "window": row.get("window") or "", "pane": row["pane"], "state": row["state"],
             "title": row.get("title") or "", "cwd": row.get("cwd") or "", "host": row.get("host") or 0,
             "alert": bool(row.get("alert")), "message": (row.get("last_message") or "")[:800],
+            "file": row.get("omp_session_file") or "",
         }
         for row in rows
     ]

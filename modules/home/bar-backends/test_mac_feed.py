@@ -162,17 +162,29 @@ class FeedTests(unittest.TestCase):
         self.assertEqual([row["command"] for row in rows], [["clock", "open", event["link"]]])
         self.assertEqual(message["panel"]["weather"]["text"], "Rain, 5 °C")
 
-    def test_tern_remote_wait_and_unseen_reply_open_the_same_window(self):
-        row = {"window": "work", "pane": 3, "host": 4, "title": "Plan", "cwd": "/tmp", "state": "working"}
-        samples = [[row], [{**row, "state": "waiting_input", "last_message": "**Ready?**"}],
+    def test_tern_remote_wait_and_unseen_reply_open_the_same_chat(self):
+        # A new chat has no session file yet; it stays the same agent once it has.
+        new = {"window": "work", "pane": 3, "host": 1, "title": "Plan", "cwd": "/tmp", "state": "working"}
+        row = {**new, "omp_session_file": "/home/a b/plan.jsonl"}
+        samples = [[new], [{**row, "state": "waiting_input", "last_message": "**Ready?**"}],
                    [{**row, "state": "idle", "alert": True}]]
         with mock.patch.object(feed, "herdr_snapshot", return_value=None), mock.patch.object(panels, "app_terminals", return_value=None), \
              mock.patch.dict(feed.CONFIG, tern="tern"), mock.patch.object(Path, "is_socket", return_value=True), \
              mock.patch.object(panels, "run_json", side_effect=samples):
             for _ in samples:
                 self.feed.herdr()
-        self.assertEqual([note["actions"][0]["command"] for note in self.notes()], [["herdr", "tern", "work", "3"]] * 2)
+        command = ["herdr", "tern", "work", "3", "/home/a b/plan.jsonl"]
+        self.assertEqual([note["actions"][0]["command"] for note in self.notes()], [command] * 2)
         self.assertEqual(self.notes()[0]["text"], "Ready?")
+
+        for hosts, link in (("tom@desk\n", "tern://omp?v=1&host=tom%40desk&pane=0&session=%2Fhome%2Fa%20b%2Fplan.jsonl"), ("a\nb\n", None)):
+            with mock.patch.object(panels, "act") as act, mock.patch.dict(feed.CONFIG, tern="tern", openUrl=["open"]), \
+                 mock.patch.object(panels.subprocess, "run", return_value=mock.Mock(stdout=hosts)):
+                if link:
+                    panels.perform(*command)
+                    act.assert_called_once_with(["open", link], timeout=10)
+                else:
+                    self.assertRaises(panels.ActionFailed, panels.perform, *command)
 
     def test_waiting_and_finished_once_only_with_the_matching_open_action(self):
         terminal = {"address": "t4", "title": "Review", "turn": 2, "labels": {"herdr.seen": "1"}, "status": {"state": "idle"}}

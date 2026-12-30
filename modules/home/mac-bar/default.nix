@@ -99,7 +99,7 @@ let
   macBar = pkgs.runCommandCC "mac-bar" { meta.mainProgram = "mac-bar"; } ''
     mkdir -p "$out/bin"
     $CC -fobjc-arc -O2 -Wall \
-      -framework Cocoa -framework WebKit -framework IOKit -framework QuartzCore \
+      -framework Cocoa -framework WebKit -framework IOKit \
       ${./mac-bar.m} -o "$out/bin/mac-bar"
   '';
 

@@ -47,7 +47,7 @@ import sys
 import time
 import unicodedata
 from datetime import date, datetime, timedelta
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 # Programs and paths, which differ between the hosts (see default.nix). An
 # empty one belongs to something this host does not have.
@@ -240,7 +240,9 @@ def agent_row(
     if title and unicodedata.category(title[0]) == "Co":
         icon, title = title[0], title[1:].strip()
     row = {
-        "id": " ".join(command),
+        # Without the file of a remote chat, which it gets only once it has
+        # been named: the agent is the same one before and after.
+        "id": " ".join(command[:4]),
         "icon": ICON_CONSOLE if state == "terminal" else icon,
         "title": title,
         "detail": short_path(path),
@@ -299,6 +301,8 @@ def agent_model(snapshot: dict | None, terminals: list | None, tern: list | None
             state = "unread"
         place = "Tern, remote" if agent["host"] else "Tern"
         command = ["herdr", "tern", agent["window"], str(agent["pane"])]
+        if agent["host"] and "file" in agent:
+            command.append(agent["file"])
         found.append((state, agent_row(state, agent["title"], agent["cwd"], place, command, agent["message"])))
 
     counts = {state: sum(1 for each, _ in found if each == state) for state, _, _ in AGENT_SECTIONS}
@@ -346,8 +350,27 @@ def open_agent(kind: str, *address: str) -> None:
     elif kind == "terminal":
         show_in_app(CONFIG["showHerdrApp"], [CONFIG["herdrApp"], "do", "agent.focus", "--terminal", *address])
     elif kind == "tern":
-        window, pane = address
-        show_in_app(CONFIG["showTern"], [CONFIG["tern"], "focus", "--window", window, pane])
+        window, pane, *file = address
+        if file:
+            act([*CONFIG["openUrl"], remote_chat(file[0])], timeout=10)
+        else:
+            show_in_app(CONFIG["showTern"], [CONFIG["tern"], "focus", "--window", window, pane])
+
+
+def remote_chat(file: str) -> str:
+    """The link Tern copies for a chat on another machine.
+
+    `tern focus` takes only the blocks of its own machine. The link finds a
+    chat by its session file wherever it has moved to, so the block's number,
+    which must be there, may be any. Tern numbers the machines of its agents
+    without naming them, hence the need for there to be one.
+    """
+    hosts = subprocess.run(
+        [CONFIG["tern"], "remote", "hosts"], capture_output=True, text=True, timeout=10, check=False
+    ).stdout.split()
+    if not file or len(hosts) != 1:
+        raise ActionFailed("The bar cannot tell which chat this is on the other computer")
+    return "tern://omp?" + urlencode({"v": 1, "host": hosts[0], "pane": 0, "session": file}, quote_via=quote, safe="")
 
 
 # --- timers ------------------------------------------------------------------

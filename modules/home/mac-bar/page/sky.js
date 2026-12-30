@@ -375,6 +375,15 @@ const bar = (() => {
       lowPower = !!measures.lowPower;
       update();
     },
+    // Where the strip's capsules are, for each frame in which they move.
+    glass(rects) {
+      const home = $("glass");
+      while (home.children.length < rects.length) home.append(document.createElement("div"));
+      while (home.children.length > rects.length) home.lastChild.remove();
+      rects.forEach(({ x, y, width, height, radius }, index) => {
+        home.children[index].style.cssText = `left:${x}px;top:${y}px;width:${width}px;height:${height}px;border-radius:${radius}px`;
+      });
+    },
     // For a look at another sky: bar.preview("rain", 22 * 60), and bar.preview() for the real one.
     preview(kind, minutes) {
       preview = kind ? { weather: kind, minutes } : null;

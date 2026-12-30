@@ -7,7 +7,6 @@
 
 #import <Cocoa/Cocoa.h>
 #import <IOKit/ps/IOPowerSources.h>
-#import <QuartzCore/QuartzCore.h>
 #import <WebKit/WebKit.h>
 #import <fcntl.h>
 #import <unistd.h>
@@ -172,8 +171,8 @@ static void powerChanged(void *context) {
 
 @implementation Controller {
   BarWindow *_strip, *_sheet, *_sky;
-  NSMutableArray<NSVisualEffectView *> *_glass;
   NSDictionary *_screen, *_placement, *_news;
+  NSArray *_glass; // where the strip's capsules are, for the sky to blur
   dispatch_queue_t _icons;
 
   NSString *_widget; // the open panel's, nil for a notification
@@ -197,7 +196,7 @@ static void powerChanged(void *context) {
   _feed = feed;
   _widgets = [NSMutableDictionary new];
   _runs = [NSMutableSet new];
-  _glass = [NSMutableArray new];
+  _glass = @[];
   _icons = dispatch_queue_create("mac-bar.icons", DISPATCH_QUEUE_SERIAL);
   _writes = dispatch_queue_create("mac-bar.writes", DISPATCH_QUEUE_SERIAL);
   _strip = [[BarWindow alloc] initWithFile:[pages URLByAppendingPathComponent:@"strip.html"] delegate:self];
@@ -287,30 +286,9 @@ static void powerChanged(void *context) {
   [self refresh:@"spaces"];
 }
 
-- (void)glass:(NSArray<NSDictionary *> *)rects {
-  // The page already sends each frame of the animation.
-  [CATransaction begin];
-  [CATransaction setDisableActions:YES];
-  NSView *content = _strip.contentView;
-  NSUInteger index = 0;
-  for (NSDictionary *rect in rects) {
-    if (index == _glass.count) {
-      NSVisualEffectView *view = [NSVisualEffectView new];
-      view.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-      view.state = NSVisualEffectStateActive;
-      view.material = NSVisualEffectMaterialHUDWindow;
-      view.wantsLayer = YES;
-      [content addSubview:view positioned:NSWindowBelow relativeTo:_strip.web];
-      view.layer.masksToBounds = YES;
-      [_glass addObject:view];
-    }
-    NSVisualEffectView *view = _glass[index++];
-    view.frame = frameIn(content.bounds, rect);
-    view.layer.cornerRadius = [rect[@"radius"] doubleValue];
-    view.hidden = NO;
-  }
-  while (index < _glass.count) _glass[index++].hidden = YES;
-  [CATransaction commit];
+- (void)glass:(NSArray *)rects {
+  _glass = rects;
+  [_sky call:@"bar.glass(rects)" with:@{@"rects" : rects}];
 }
 
 - (void)icons:(NSArray<NSString *> *)ids {
@@ -475,6 +453,8 @@ static void powerChanged(void *context) {
     if (window == _strip) {
       if (_news) [_strip call:@"bar.told(message)" with:@{@"message" : _news}];
       if (_widget) [_strip call:@"bar.opened(name)" with:@{@"name" : _widget}];
+    } else if (window == _sky) {
+      [self glass:_glass];
     }
     [self presentPanel];
   } else if ([type isEqualToString:@"run"]) {
