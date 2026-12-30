@@ -128,6 +128,10 @@ stdenv.mkDerivation {
   ];
   postPatch = ''
     rm rust-toolchain.toml
+    # Since Cargo 1.100, the `cargo install` in preConfigure follows the
+    # Cargo.lock packed in the crate, whose versions are not the ones vendored
+    # from Komai's own lock. Without the file Cargo takes the vendored ones.
+    rm "$cargoDepsCopy/cxxbridge-cmd-${bridgeVersion}/Cargo.lock"
     # Cargo uses Nix's shared libraries. Corrosion imports its static archive
     # into the C++ executable but doesn't propagate these native link targets.
     cat >> CMakeLists.txt <<'CMAKE'

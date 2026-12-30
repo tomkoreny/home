@@ -138,6 +138,11 @@ clangStdenv.mkDerivation {
                 }
 
                 // We only need to get the first response so we consume the'
+
+    # Since Cargo 1.100, the `cargo install` in preConfigure follows the
+    # Cargo.lock packed in the crate, whose versions are not the ones vendored
+    # from Tesseract's own lock. Without the file Cargo takes the vendored ones.
+    rm "$cargoDepsCopy/cxxbridge-cmd-${lockedVersion "cxxbridge-cmd"}/Cargo.lock"
   '';
 
   # Corrosion runs `cargo install` for cxxbridge during the build unless it
