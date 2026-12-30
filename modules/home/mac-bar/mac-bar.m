@@ -1,5 +1,6 @@
-// Two pages share one feed. The strip stays at the top of the main display;
-// the sheet appears under an item or grows out of the notch.
+// Three pages share one feed. The strip stays at the top of the main display;
+// the sheet appears under an item or grows out of the notch; the sky is the
+// wallpaper behind everything.
 //
 //   mac-bar serve PAGE_DIR FEED_PROGRAM   the launchd agent
 //   mac-bar toggle|show|refresh NAME       what keys and AeroSpace run
@@ -60,19 +61,25 @@ static NSRect frameIn(NSRect bounds, NSDictionary *rect) {
 
   _file = file;
   WKWebViewConfiguration *configuration = [WKWebViewConfiguration new];
+  // Without it the sky may show its pictures but not give them to WebGL. The
+  // pages load nothing but their own files either way (see the navigation
+  // policy), and may read only their own directory.
+  [configuration.preferences setValue:@YES forKey:@"allowFileAccessFromFileURLs"];
   [configuration.userContentController addScriptMessageHandler:delegate name:@"bar"];
   _web = [[BarWebView alloc] initWithFrame:self.contentView.bounds configuration:configuration];
   _web.navigationDelegate = delegate;
   [_web setValue:@NO forKey:@"drawsBackground"];
   _web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
   [self.contentView addSubview:_web];
+  return self;
+}
 
-  // WebKit does not follow the pointer when the window has no keyboard.
+// WebKit does not follow the pointer when the window has no keyboard.
+- (void)followPointer {
   self.acceptsMouseMovedEvents = YES;
   NSTrackingAreaOptions options = NSTrackingActiveAlways | NSTrackingInVisibleRect |
                                   NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved;
   [_web addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:self userInfo:nil]];
-  return self;
 }
 
 - (BOOL)canBecomeKeyWindow {
@@ -111,7 +118,7 @@ static NSRect frameIn(NSRect bounds, NSDictionary *rect) {
   for (NSString *name in widgets) [self receive:widgets[name] widget:name];
   for (NSString *line in _waiting) [self receive:line widget:nil];
   _waiting = nil;
-  if (self.visible) [self hover:self.mouseLocationOutsideOfEventStream];
+  if (self.visible && self.acceptsMouseMovedEvents) [self hover:self.mouseLocationOutsideOfEventStream];
 }
 
 - (void)hover:(NSPoint)point {
@@ -164,7 +171,7 @@ static void powerChanged(void *context) {
 }
 
 @implementation Controller {
-  BarWindow *_strip, *_sheet;
+  BarWindow *_strip, *_sheet, *_sky;
   NSMutableArray<NSVisualEffectView *> *_glass;
   NSDictionary *_screen, *_placement, *_news;
   dispatch_queue_t _icons;
@@ -195,13 +202,23 @@ static void powerChanged(void *context) {
   _writes = dispatch_queue_create("mac-bar.writes", DISPATCH_QUEUE_SERIAL);
   _strip = [[BarWindow alloc] initWithFile:[pages URLByAppendingPathComponent:@"strip.html"] delegate:self];
   _sheet = [[BarWindow alloc] initWithFile:[pages URLByAppendingPathComponent:@"sheet.html"] delegate:self];
+  _sky = [[BarWindow alloc] initWithFile:[pages URLByAppendingPathComponent:@"sky.html"] delegate:self];
+  [_strip followPointer];
+  [_sheet followPointer];
   // The native menu must still slide in over the strip at the top edge.
   _strip.level = NSMainMenuWindowLevel - 1;
   _strip.collectionBehavior |= NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorFullScreenNone;
   _sheet.level = NSPopUpMenuWindowLevel;
   _sheet.collectionBehavior |= NSWindowCollectionBehaviorFullScreenAuxiliary;
+  // Over the system's wallpaper, which shows until ours is drawn, and under the
+  // icons on the desktop.
+  _sky.level = CGWindowLevelForKey(kCGDesktopWindowLevelKey) + 1;
+  _sky.collectionBehavior |= NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorFullScreenNone;
+  _sky.ignoresMouseEvents = YES;
   [self layout];
+  [_sky orderFrontRegardless];
   [_strip orderFrontRegardless];
+  [_sky loadPage];
   [_strip loadPage];
   [_sheet loadPage];
 
@@ -210,6 +227,8 @@ static void powerChanged(void *context) {
                                          suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
   [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(screenChanged:)
                                             name:NSApplicationDidChangeScreenParametersNotification object:nil];
+  [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(powerModeChanged:)
+                                            name:NSProcessInfoPowerStateDidChangeNotification object:nil];
   NSNotificationCenter *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
   for (NSString *name in @[NSWorkspaceDidActivateApplicationNotification, NSWorkspaceDidLaunchApplicationNotification,
                            NSWorkspaceDidTerminateApplicationNotification, NSWorkspaceActiveSpaceDidChangeNotification]) {
@@ -235,12 +254,22 @@ static void powerChanged(void *context) {
   CGFloat notch = inset ? width - NSWidth(screen.auxiliaryTopLeftArea) - NSWidth(screen.auxiliaryTopRightArea) : 0;
   CGFloat height = inset ? inset + 6 : 36;
   _screen = @{@"width" : @(width), @"height" : @(height), @"notch" : @(notch), @"notchHeight" : @(inset),
-              @"maxHeight" : @(NSMaxY(frame) - height - NSMinY(screen.visibleFrame) - 8)};
+              @"maxHeight" : @(NSMaxY(frame) - height - NSMinY(screen.visibleFrame) - 8),
+              @"lowPower" : @(NSProcessInfo.processInfo.lowPowerModeEnabled)};
   // Cover the hairline macOS draws on the first point of a lone tiled window.
   [_strip setFrame:NSMakeRect(NSMinX(frame), NSMaxY(frame) - height - 1, width, height + 1) display:YES];
   if (_placement) [_sheet setFrame:frameIn(frame, _placement) display:YES];
-  [_strip call:@"bar.screen(measures)" with:@{@"measures" : _screen}];
-  [_sheet call:@"bar.screen(measures)" with:@{@"measures" : _screen}];
+  [_sky setFrame:frame display:YES];
+  for (BarWindow *window in @[_strip, _sheet, _sky]) {
+    [window call:@"bar.screen(measures)" with:@{@"measures" : _screen}];
+  }
+}
+
+// Comes on a thread of its own.
+- (void)powerModeChanged:(NSNotification *)notification {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [self layout];
+  });
 }
 
 - (void)screenChanged:(NSNotification *)notification {
@@ -269,7 +298,6 @@ static void powerChanged(void *context) {
       NSVisualEffectView *view = [NSVisualEffectView new];
       view.blendingMode = NSVisualEffectBlendingModeBehindWindow;
       view.state = NSVisualEffectStateActive;
-      view.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
       view.material = NSVisualEffectMaterialHUDWindow;
       view.wantsLayer = YES;
       [content addSubview:view positioned:NSWindowBelow relativeTo:_strip.web];
@@ -430,7 +458,7 @@ static void powerChanged(void *context) {
     _closing = NO;
     [self clearPanel];
     [self hide];
-  } else {
+  } else if (window == _strip) {
     [self glass:@[]];
   }
   [window loadPage];
@@ -470,6 +498,8 @@ static void powerChanged(void *context) {
     [_strip call:@"bar.told(message)" with:@{@"message" : body}];
   } else if ([type isEqualToString:@"sound"]) {
     [[NSSound soundNamed:@"Glass"] play];
+  } else if ([type isEqualToString:@"log"]) {
+    NSLog(@"%@: %@", window.file.lastPathComponent, body[@"text"]);
   }
 }
 
@@ -559,6 +589,7 @@ static void powerChanged(void *context) {
         if (run) [self->_runs removeObject:run];
         [self->_strip receive:line widget:widget];
         [self->_sheet receive:line widget:widget];
+        if (widget) [self->_sky receive:line widget:widget];
       });
     } else {
       NSLog(@"Invalid JSON from feed");

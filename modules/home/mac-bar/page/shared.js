@@ -5,6 +5,7 @@
 
 const $ = id => document.getElementById(id);
 const send = message => window.webkit?.messageHandlers.bar?.postMessage(message);
+addEventListener("error", event => send({ type: "log", text: `${event.message} (${event.filename?.split("/").at(-1)}:${event.lineno})` }));
 const glyph = character => `<i class="g">${character}</i>`;
 const svg = name => `<span class="svg">${ICONS[name] ?? ""}</span>`;
 const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -97,8 +98,10 @@ const head = {
   // Both sides of the camera are as wide as the wider one needs, up to `most`.
   width(node, notch, most = 200) {
     const [left, , right] = node.children;
-    const needs = side => [...side.children].filter(child => !child.hidden).reduce((sum, child) => sum + child.scrollWidth + 8, 22);
-    if (!notch) return needs(left) + needs(right) - 15;
+    // The padding on both sides and the gaps, and a little more: scrollWidth is
+    // rounded, and half a point too few cuts the date off.
+    const needs = side => [...side.children].filter(child => !child.hidden).reduce((sum, child) => sum + child.scrollWidth + 8, 26);
+    if (!notch) return needs(left) + needs(right) - 17;
     return notch + 2 * Math.max(100, Math.min(most, Math.max(needs(left), needs(right))));
   },
 };

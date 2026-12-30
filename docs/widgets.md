@@ -587,10 +587,18 @@ it enables `tomkoreny.bar-backends` itself and reads
 `tomkoreny.bar-backends.workTasks` for the work provider.
 
 The launchd agent `org.nix-community.home.mac-bar` runs one program,
-`mac-bar.m`. It owns two windows and the frosted glass, and passes messages
-between two web pages and `feed.py`, which keeps running and prints a line when
-something has changed. `page/strip.html` is the bar; `page/sheet.html` is what
-opens from it. Its log is `~/Library/Logs/mac-bar.log`.
+`mac-bar.m`. It owns three windows and the frosted glass, and passes messages
+between its web pages and `feed.py`, which keeps running and prints a line when
+something has changed. `page/strip.html` is the bar, `page/sheet.html` is what
+opens from it, and `page/sky.html` is the wallpaper. Its log is
+`~/Library/Logs/mac-bar.log`. The bar follows light and dark mode; the notch and
+what grows out of it stay black.
+
+The wallpaper is the [Linux one](#wallpaper) on the main display, with the same
+pictures and shaders, under the icons on the desktop. It is drawn once for each
+change of the sun or the weather. Petals, rain, and snow move only on an empty
+workspace, and not in Low Power Mode. Until it is drawn, and on other displays,
+macOS shows its own.
 
 On the left are the AeroSpace workspaces of the main display (occupied or visible
 ones; click to switch; hidden when AeroSpace is off, see
@@ -772,3 +780,4 @@ does not prove QML interaction, monitor placement, focus, or compositor input.
 | `modules/home/mac-bar/feed.py` | Everything the macOS bar shows: schedules, state of each item, panels, notifications. |
 | `modules/home/mac-bar/page/strip.js` | The bar itself: workspaces, date and time, capsules. |
 | `modules/home/mac-bar/page/sheet.js` | What opens: panels, notifications, and the calendar that grows out of the notch. |
+| `modules/home/mac-bar/page/sky.js` | The wallpaper on macOS, drawn with the scenes and shaders of `modules/home/sky-wallpaper/`. |

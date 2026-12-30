@@ -41,6 +41,7 @@ ShellRoot {
         }
     }
 
+    // The sums from here to `drift` are in mac-bar/page/sky.js too; change both.
     // Solar altitude over Prague. The day count starts at noon UTC on 1 January 2000.
     function sunHeight(time: real): real {
         const rad = Math.PI / 180;

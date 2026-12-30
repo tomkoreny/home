@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Wallpaper</title>
+<style>
+  :root { color-scheme: light dark; }
+  html, body { height: 100%; margin: 0; background: transparent; overflow: hidden; }
+  canvas, div { position: absolute; inset: 0; width: 100%; height: 100%; }
+  [hidden] { display: none; }
+  /* Until the first picture is ready, macOS shows its own wallpaper. */
+  #land { opacity: 0; transition: opacity 1.2s; }
+  #land.ready { opacity: 1; }
+  /* As in sky-wallpaper/Weather.qml, where it spans three displays. */
+  #fog { top: 50%; height: 158%; translate: 0 -50%; background: linear-gradient(rgb(var(--mist) / .04), rgb(var(--mist) / .12) 18.4%, rgb(var(--mist) / .62) 65.8%, rgb(var(--mist) / .5) 81.6%, rgb(var(--mist) / .42)); }
+  #flash { background: #cdd4ff; }
+</style>
+<body>
+  <canvas id="land"></canvas>
+  <div id="fog" hidden></div>
+  <canvas id="air" hidden></canvas>
+  <div id="flash" hidden></div>
+  <script src="shaders.js"></script>
+  <script src="sky.js"></script>
+</body>
+</html>

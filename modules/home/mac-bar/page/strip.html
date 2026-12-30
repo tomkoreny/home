@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="look.css">
 <style>
   body { font-size: 12px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; transition: background-color .3s; }
-  body.single { background: #000; }
+  body.single { background: var(--flat); }
 
   .glass { background: var(--glass); box-shadow: inset 0 0 0 1px var(--hair); transition: background-color .3s, box-shadow .3s; }
   .single .glass { background: transparent; box-shadow: none; }
@@ -24,7 +24,7 @@
   .space.on .slot { color: var(--text); opacity: .85; }
   .space.on .slot.focus { color: var(--accent); opacity: 1; }
   .space.hover .slot:not(.new, .gone) { opacity: 1; }
-  .slot::after { content: ""; position: absolute; right: -2px; top: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 1.5px rgb(20 18 34 / .9); scale: 0; transition: scale .3s var(--spring); }
+  .slot::after { content: ""; position: absolute; right: -2px; top: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 1.5px var(--rim); scale: 0; transition: scale .3s var(--spring); }
   .slot.unread { opacity: 1; }
   .slot.unread::after { scale: 1; }
 
@@ -78,11 +78,13 @@
   .account + .account { margin-left: 5px; }
   .account.stale { opacity: .55; }
   .bars { display: grid; gap: 4px; }
-  .digits .percent + .percent { margin-left: 0; }
   .battery.low { color: var(--alert); }
   .battery .charge { transition: width .6s; }
+  .battery .bolt { stroke: var(--rim); }
+  /* Only the number folds in and out here. Its distance is inside of it, as
+     the padding of the folded box would still take its room. */
   .hit.lone { gap: 0; }
-  .hit.lone .digits > span { padding-left: 6px; }
+  .hit.lone .percent { padding-left: 6px; }
 </style>
 
 <body>

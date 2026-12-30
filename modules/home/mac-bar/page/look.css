@@ -1,7 +1,8 @@
 /* The colours and shapes of the Linux bar (quickshell-bar/Look.qml), for both
-   pages. What is behind the glass is blurred by mac-bar.m, which is told where
-   the capsules are. */
-:root {
+   pages, and light ones for when macOS is in light mode. What is behind the
+   glass is blurred by mac-bar.m, which is told where the capsules are.
+   The island is part of the notch, which is black in both modes. */
+:root, body:not(.no-notch) #island {
   --accent: @accent@;
   --accent-soft: color-mix(in srgb, @accent@ 28%, transparent);
   --text: #e3e8fb;
@@ -18,6 +19,37 @@
   --hair: rgba(227, 232, 251, .14);
   --track: rgba(227, 232, 251, .22);
   --hover: rgba(227, 232, 251, .1);
+  --flat: #000; /* the bar over a lone window */
+  --rim: #141222; /* around what lies on a logo or the battery */
+  --shadow: rgba(0, 0, 0, .45);
+  color: var(--text);
+}
+@media (prefers-color-scheme: light) {
+  /* Catppuccin Latte, darkened until the text on the glass is readable. */
+  :root {
+    --accent: @accentLight@;
+    --accent-soft: color-mix(in srgb, @accentLight@ 20%, transparent);
+    --text: #3b3e56;
+    --sub: #5c5f77;
+    --alert: #c20d35;
+    --alert-soft: rgba(210, 15, 57, .15);
+    --warn: #b14d00;
+    --ink: #fff;
+    --mauve: #7a2fd6;
+    --green: #2c7a1b;
+    --yellow: #8f5c00;
+    --glass: rgba(239, 241, 245, .68);
+    --sheet: rgba(239, 241, 245, .97);
+    --hair: rgba(59, 62, 86, .12);
+    --track: rgba(59, 62, 86, .2);
+    --hover: rgba(59, 62, 86, .09);
+    --flat: #eff1f5;
+    --rim: #eff1f5;
+    --shadow: rgba(30, 32, 48, .22);
+  }
+}
+:root {
+  color-scheme: light dark;
   --spring: cubic-bezier(.3, 1.35, .45, 1);
   --glide: cubic-bezier(.2, .9, .25, 1);
   /* Set by the page from what the display has. */

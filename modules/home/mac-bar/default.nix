@@ -58,8 +58,29 @@ let
     } > "$out"
   '';
 
+  # The Linux wallpaper's shaders in the dialect of WebGL 2.
+  sky = ../sky-wallpaper;
+  shaders = pkgs.runCommand "mac-bar-shaders.js" { nativeBuildInputs = [ pkgs.jq ]; } ''
+    convert() {
+      sed -E \
+        -e 's/^#version 440$/#version 300 es\nprecision highp float;/' \
+        -e 's/^layout\(std140, binding = 0\)/layout(std140)/' \
+        -e 's/^layout\(binding = [0-9]+\) uniform/uniform/' \
+        -e "s/^layout\(location = [0-9]+\) $2 /$2 /" "$1"
+    }
+    convert ${sky}/landscape.frag in > landscape
+    convert ${sky}/weather.vert out > vertex
+    convert ${sky}/weather.frag in > fragment
+    {
+      printf 'const SHADERS = '
+      jq -nc --rawfile landscape landscape --rawfile weatherVertex vertex --rawfile weatherFragment fragment \
+        '{$landscape, $weatherVertex, $weatherFragment}'
+      echo ';'
+    } > "$out"
+  '';
+
   look = pkgs.replaceVars ./page/look.css {
-    inherit (common.stylix) accent;
+    inherit (common.stylix) accent accentLight;
     inherit fontFamily;
   };
   pages = pkgs.runCommand "mac-bar-pages" { } ''
@@ -67,6 +88,10 @@ let
     cp ${./page}/*.html ${./page}/*.js "$out/"
     cp ${look} "$out/look.css"
     cp ${icons} "$out/icons.js"
+    cp ${shaders} "$out/shaders.js"
+    # Copied, as a page may read only what lies in its own directory.
+    mkdir "$out/scenes"
+    cp ${sky}/scenes/centre-*.jpg "$out/scenes/"
   '';
 
   # Objective-C, as clang and the SDK are in every Mac's store already; the
