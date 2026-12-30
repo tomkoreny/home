@@ -17,7 +17,7 @@ let
   cfg = config.tomkoreny.penguin-mail;
   common = import ../../../lib/common { };
   isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
-  version = "1.1.3";
+  version = "1.1.4";
 
   # Upstream's flake has no macOS output, so both platforms take the source
   # and the release directly.
@@ -43,7 +43,7 @@ let
     inherit version;
     src = pkgs.fetchurl {
       url = "https://github.com/c9dev/penguin-mail/releases/download/v${version}/penguin-mail-${version}-macos-arm64-unsigned.zip";
-      hash = "sha256-3r5uEvoSYhfY1f5jgz0dcoXKJQubLqj8SF6NBbVXmhE=";
+      hash = "sha256-ei9BlIRUcOy6vj/tLA9+Jd5cF0KEJQpKEqGoNnmR590=";
     };
     nativeBuildInputs = [ pkgs.unzip ];
     sourceRoot = ".";

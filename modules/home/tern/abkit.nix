@@ -9,18 +9,18 @@
 let
   # The download server files a release under the id of its build, so the pin is
   # that id and the version together; bump-pins.py moves both at once.
-  release = "20261210-053324-adbbe09/abkit-0.2.10";
+  release = "20261228-024435-a34e843/abkit-0.2.11";
   version = lib.last (lib.splitString "/abkit-" release);
 
   sources = {
     x86_64-linux = fetchurl {
       url = "https://dl.stencil.so/builds/abkit/${release}-linux-x64.tar.gz";
-      hash = "sha256-HlfcQtgr4RyLqkoAzpfd2gbNy34+QvbGDaz7YC0sAwI=";
+      hash = "sha256-KGWBs0tS6Jdxy5DIO6sF+zY6cMlzUXUpYVu45Muujk8=";
     };
 
     aarch64-darwin = fetchurl {
       url = "https://dl.stencil.so/builds/abkit/${release}-darwin-arm64.tar.gz";
-      hash = "sha256-ek6RVjlcf6azjLmJcQlzd7mPKj/4FDvQ8xs4NujxDtY=";
+      hash = "sha256-z37AgesvO992Vvy9/EFRKoDx3NWt1Mw9fOWGgX9do8o=";
     };
   };
 in

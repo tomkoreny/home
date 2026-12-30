@@ -129,10 +129,10 @@ let
   };
   # Release the patched Stylus is built from. The `-id` build keeps the Web
   # Store key, so it has the store ID. .github/scripts/bump-pins.py moves it.
-  stylusVersion = "2.4.20";
+  stylusVersion = "2.4.21";
   stylusRelease = pkgs.fetchurl {
     url = "https://github.com/openstyles/stylus/releases/download/v${stylusVersion}/stylus-chrome-mv3-v${stylusVersion}-id.zip";
-    hash = "sha256-CvLI+674v17SA0C7Fp60iucJ3m7xaxEpKnxavDHTraw=";
+    hash = "sha256-oHIXoVUimUROIp+XoD8c+wNTxyTXx1Til0Rd9jN97R0=";
   };
   # Store copy of Floccus; it updates itself from the Web Store. Its required
   # host permission (`*://*/*`) already covers Karakeep, so the seeded profiles
@@ -172,7 +172,7 @@ let
   # selected style.
   catppuccinStylusExport = pkgs.fetchurl {
     url = "https://github.com/catppuccin/userstyles/releases/download/all-userstyles-export/import.json";
-    hash = "sha256-rilJnDgMxMHsJ4PHh8Q42cUIW+wAx+jAjLow8hLCeiA=";
+    hash = "sha256-cFdK70bPiAqCBKsJ6JvSmg2allaKW2Q/i5vmudXnTQ4=";
   };
   # Upstream migrated the standard library to a versioned path and left
   # lib/lib.less as a two-line shim that imports this file. The shim is a moving

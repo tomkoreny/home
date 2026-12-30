@@ -10,17 +10,17 @@
   fetchurl,
 }:
 let
-  version = "0.13.2";
+  version = "0.13.7";
 
   sources = {
     x86_64-linux = fetchurl {
       url = "https://github.com/stencil-hq/ovnfs/releases/download/v${version}/ovnfs_${version}_linux_amd64.tar.gz";
-      hash = "sha256-y9ltk3gipbLFe72jo9NIy8DEl0LOppU3WnoKH6KyzGM=";
+      hash = "sha256-oaLfbFs3J1BDwz2WMa9LxlNd5RX1KZfCJaiGD4DlYfA=";
     };
 
     aarch64-darwin = fetchurl {
       url = "https://github.com/stencil-hq/ovnfs/releases/download/v${version}/ovnfs_${version}_darwin_arm64.tar.gz";
-      hash = "sha256-S7i6yuyAap33kAT4nHYPvrTpp467ThgphhGiy7Bnq8Q=";
+      hash = "sha256-I8QO+d5WBvwvXp50HrwgV33tor0IZ5/SRLkVyXUQb+0=";
     };
   };
 in
