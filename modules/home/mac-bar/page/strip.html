@@ -40,7 +40,7 @@
   .cap { display: flex; align-items: center; height: 30px; margin-left: 6px; padding: 0 4px; border-radius: 15px; }
   .hit { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 12px; transition: background-color .2s; }
   .hit:is(.hover, .num) { background: var(--hover); }
-  .blue { --hue: var(--accent); } .mauve { --hue: var(--mauve); } .green { --hue: var(--green); } .yellow { --hue: var(--yellow); }
+  .blue { --hue: var(--accent); } .mauve { --hue: var(--mauve); } .green { --hue: var(--green); } .plain { --hue: var(--text); }
   .cap :is(.g, .svg, .battery) { color: var(--hue); }
   .pi { font-size: 14px; }
 
@@ -78,7 +78,8 @@
   .account + .account { margin-left: 5px; }
   .account.stale { opacity: .55; }
   .bars { display: grid; gap: 4px; }
-  .battery.low { color: var(--alert); }
+  .cap .battery.saving { color: var(--yellow); }
+  .cap .battery.low { color: var(--alert); }
   .battery .charge { transition: width .6s; }
   .battery .bolt { stroke: var(--rim); }
   /* Only the number folds in and out here. Its distance is inside of it, as

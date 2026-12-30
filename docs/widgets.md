@@ -620,8 +620,9 @@ to hide the thin grey line. Without a notch the bar is 36 points high and the
 date and time are one more capsule.
 
 On the right are the warnings, agents, timers, AI limits, Notion tasks, work
-tasks, and the battery. A click opens the item's panel under it, one of the
-[panels](#panels) of the Linux bar, with these differences:
+tasks, and the battery, which is yellow in Low Power Mode and red when low. A
+click opens the item's panel under it, one of the [panels](#panels) of the Linux
+bar, with these differences:
 
 - The upgrade item appears only when the last auto-upgrade run failed
   (`upgrade`), or none has finished for 24 hours or no status record exists two

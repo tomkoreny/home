@@ -169,7 +169,7 @@ const bar = (() => {
     capsule("green",
       hit("todos", "Tasks", `${glyph(G.check)}<span class="roll" id="today"></span><b class="pill" id="overdue"></b>`)
       + hit("work", "Work tasks", `${glyph(G.briefcase)}<span class="roll" id="work"></span>`)),
-    capsule("yellow", hit("battery", "Battery", `<svg class="battery" viewBox="0 0 22 12" width="22" height="12"><rect x=".75" y=".75" width="18" height="10.5" rx="3" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".55"/><path d="M20.7 4v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".55"/><rect class="charge" x="2.6" y="2.6" width="14.3" height="6.8" rx="1.4" fill="currentColor"/><path class="bolt" d="M10.6 1.2 6.4 6.6h3L8.6 10.8l4.4-5.4H9.9z" fill="currentColor" stroke-width="1.1" stroke-linejoin="round" paint-order="stroke"/></svg>${swap("", `<span class="percent"><span class="roll" id="charge"></span>%</span>`)}`, "lone")),
+    capsule("plain", hit("battery", "Battery", `<svg class="battery" viewBox="0 0 22 12" width="22" height="12"><rect x=".75" y=".75" width="18" height="10.5" rx="3" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".55"/><path d="M20.7 4v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".55"/><rect class="charge" x="2.6" y="2.6" width="14.3" height="6.8" rx="1.4" fill="currentColor"/><path class="bolt" d="M10.6 1.2 6.4 6.6h3L8.6 10.8l4.4-5.4H9.9z" fill="currentColor" stroke-width="1.1" stroke-linejoin="round" paint-order="stroke"/></svg>${swap("", `<span class="percent"><span class="roll" id="charge"></span>%</span>`)}`, "lone")),
   ].join("");
   const button = name => document.querySelector(`.hit[data-widget="${name}"]`);
   const pill = (node, count) => {
@@ -283,6 +283,8 @@ const bar = (() => {
     if (!state.battery) return;
     const { percent, charging } = state.battery;
     const node = button("battery");
+    // The colours of macOS, where yellow means Low Power Mode.
+    node.querySelector(".battery").classList.toggle("saving", !!screen?.lowPower);
     node.querySelector(".battery").classList.toggle("low", percent <= 15 && !charging);
     node.querySelector(".charge").style.width = `${14.3 * percent / 100}px`;
     node.querySelector(".bolt").style.display = charging ? "" : "none";
@@ -353,6 +355,7 @@ const bar = (() => {
       drawHead();
       drawTimers();
       drawLimits();
+      drawBattery();
     },
     hover(x, y) {
       const under = x === null ? null : document.elementFromPoint(x, y)?.closest(".hit, .space");
