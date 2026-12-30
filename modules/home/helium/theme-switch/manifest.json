@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Tom theme switch",
   "version": "1.0.0",
-  "description": "Turn the browser black or white with the system's dark or light mode.",
+  "description": "Make the browser black in dark mode and white in light mode.",
   "permissions": ["management", "offscreen"],
   "background": { "service_worker": "background.js" }
 }

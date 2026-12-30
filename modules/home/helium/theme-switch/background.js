@@ -1,17 +1,12 @@
-// Chromium themes have one set of colours and cannot follow the system. The
-// launcher loads two of them (see ../default.nix), of which this keeps one on.
-const themes = { dark: "Tom OLED Black", light: "Tom White" };
+// A Chromium theme has one set of colours and cannot follow the system. This
+// one is for dark mode; in light mode Helium is white without a theme. (There
+// cannot be a second theme for that: of two, Chromium deletes the one not on.)
+const theme = "Tom OLED Black"; // ../default.nix
 
-async function apply(mode) {
+async function apply(dark) {
   const installed = await chrome.management.getAll();
-  const find = (name) => installed.find((extension) => extension.name === name);
-  const wanted = find(themes[mode]);
-  const other = find(themes[mode === "dark" ? "light" : "dark"]);
-  if (!wanted || !other || (wanted.enabled && !other.enabled)) return;
-  await chrome.management.setEnabled(other.id, false);
-  // Turning a theme on is what applies it, and after a cold start both are on.
-  if (wanted.enabled) await chrome.management.setEnabled(wanted.id, false);
-  await chrome.management.setEnabled(wanted.id, true);
+  const black = installed.find(({ name }) => name === theme);
+  if (black && black.enabled !== dark) await chrome.management.setEnabled(black.id, dark);
 }
 
 // Only a page can ask for the system's mode.
@@ -25,8 +20,8 @@ async function watch() {
 }
 
 let applying = Promise.resolve();
-chrome.runtime.onMessage.addListener(({ mode }) => {
-  applying = applying.then(() => apply(mode)).catch(console.error);
+chrome.runtime.onMessage.addListener(({ dark }) => {
+  applying = applying.then(() => apply(dark)).catch(console.error);
 });
 chrome.runtime.onStartup.addListener(watch);
 chrome.runtime.onInstalled.addListener(watch);
