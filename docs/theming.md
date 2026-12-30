@@ -369,8 +369,11 @@ theme Teams selects.
 
 After changing a shared color or font, apply the configuration with `sw` and
 fully quit and reopen Helium. On macOS, use `Caps + B` to reopen it. Like
-the login agent, this loads the **Tom OLED Black** theme used on NixOS for the
-tab strip and toolbar. Starting from the Dock after quitting skips the launcher.
+the login agent and the launcher on NixOS, this loads the themes for the tab
+strip and toolbar: **Tom OLED Black** and **Tom White**. A Chromium theme cannot
+follow the system, so `modules/home/helium/theme-switch/` turns on the one that
+fits dark or light mode within two seconds of a change. Starting from the Dock
+after quitting skips the launcher.
 
 ## How the imports are automated
 

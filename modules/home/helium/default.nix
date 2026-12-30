@@ -46,46 +46,57 @@ let
       2
       4
     ];
-  browserChromeTheme = pkgs.writeTextDir "manifest.json" (
-    builtins.toJSON {
-      manifest_version = 3;
-      name = "Tom OLED Black";
-      version = "1.0";
-      theme.colors = {
-        frame = [
-          0
-          0
-          0
-        ];
-        frame_inactive = [
-          0
-          0
-          0
-        ];
-        toolbar = [
-          0
-          0
-          0
-        ];
-        toolbar_text = hexColor "#cdd6f4";
-        tab_text = hexColor accentColor;
-        tab_background_text = hexColor "#6c7086";
-        bookmark_text = hexColor "#cdd6f4";
-        button_background = [
-          0
-          0
-          0
-        ];
-        toolbar_button_icon = hexColor "#cdd6f4";
-        omnibox_background = [
-          0
-          0
-          0
-        ];
-        omnibox_text = hexColor "#cdd6f4";
-      };
+  browserChromeTheme =
+    {
+      name,
+      background,
+      text,
+      quietText,
+      accent,
+    }:
+    pkgs.writeTextDir "manifest.json" (
+      builtins.toJSON {
+        manifest_version = 3;
+        inherit name;
+        version = "1.0";
+        theme.colors =
+          lib.genAttrs [
+            "frame"
+            "frame_inactive"
+            "toolbar"
+            "button_background"
+            "omnibox_background"
+          ] (_: hexColor background)
+          // lib.genAttrs [
+            "toolbar_text"
+            "bookmark_text"
+            "toolbar_button_icon"
+            "omnibox_text"
+          ] (_: hexColor text)
+          // {
+            tab_text = hexColor accent;
+            tab_background_text = hexColor quietText;
+          };
+      }
+    );
+  # theme-switch keeps the one on that fits the system's mode; it knows them by
+  # these names. The last one loaded shows until it has looked.
+  browserChromeThemes = map browserChromeTheme [
+    {
+      name = "Tom White";
+      background = "#ffffff";
+      text = "#4c4f69";
+      quietText = "#6c6f85";
+      accent = accentLightColor;
     }
-  );
+    {
+      name = "Tom OLED Black";
+      background = "#000000";
+      text = "#cdd6f4";
+      quietText = "#6c7086";
+      accent = accentColor;
+    }
+  ];
   nextcloudHost = "nextcloud.home.tomkoreny.com";
   # Themed server-side by the homelab repo (apps/services/lemmy/theme), so Dark
   # Reader must leave it alone; see docs/theming.md.
@@ -942,11 +953,13 @@ let
         export HOME="$TMPDIR"
         ${omp} browser-relay install --dir "$out"
       '';
-  sharedExtensions = [
-    "${browserChromeTheme}"
-    "${stylusManaged}"
-  ]
-  ++ lib.optional (config.home.username == "tom") "${./youtube}";
+  sharedExtensions =
+    map toString browserChromeThemes
+    ++ [
+      "${./theme-switch}"
+      "${stylusManaged}"
+    ]
+    ++ lib.optional (config.home.username == "tom") "${./youtube}";
   # Let Chromium restore its own windows and tabs. The startup preference in
   # Secure Preferences is integrity-checked and cannot be seeded as plain JSON.
   restoreSession = lib.optionalString (config.home.username == "tom") "--restore-last-session";
