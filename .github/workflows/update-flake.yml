@@ -67,6 +67,19 @@ jobs:
             echo "No changes to build"
             exit 0
           fi
+          # A runner that runs out of memory or disk is lost without an error:
+          # the steps after this one never run, and the log stops at the last
+          # 2 MiB block that was uploaded. The runner sends warnings apart from
+          # the log, so leave one while it still can.
+          while sleep 5; do
+            memory="$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)"
+            disk="$(df -Pm /nix | awk 'NR == 2 { print $4 }')"
+            if [ "$memory" -lt 1024 ] || [ "$disk" -lt 4096 ]; then
+              echo "::warning::the runner is running out: $memory MB of memory and $disk MB of disk left"
+              break
+            fi
+          done &
+          trap 'kill $! 2> /dev/null || true' EXIT
           # The revert re-locks, so the lock being built is not the one the
           # Validate step checked; validate it again before building it.
           .github/scripts/build-moving.sh || {

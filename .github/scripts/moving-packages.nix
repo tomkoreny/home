@@ -41,10 +41,7 @@ let
     lib.findFirst (p: lib.getName p == name)
       (throw "${name} is no longer in the home.packages of tom on ${system}; update moving-packages.nix")
       tom.home.packages;
-in
-{
-  packages = [
-    tom.programs.omp.package
+  packagesBeforeOmp = [
     flake.inputs.herdr.packages.${system}.default
     tom.tomkoreny.tern.abkitPackage
   ]
@@ -76,6 +73,10 @@ in
         [ "mtplx" ]
     )
   );
+in
+{
+  inherit packagesBeforeOmp;
+  packages = [ tom.programs.omp.package ] ++ packagesBeforeOmp;
 
   chatMod = {
     mod = tom.tomkoreny.herdr-app.chatPackage;
