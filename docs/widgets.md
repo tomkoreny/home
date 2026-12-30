@@ -594,8 +594,9 @@ opens from it, and `page/sky.html` is the wallpaper. Its log is
 `~/Library/Logs/mac-bar.log`. The bar follows light and dark mode; the notch and
 what grows out of it stay black.
 
-The bar draws only the tint of its capsules. `sky.html` blurs the wallpaper
-behind them, because the frosted materials of macOS hide nearly all of it.
+The glass of the capsules is in `sky.html`, because the frosted materials of
+macOS hide nearly all of the wallpaper. It blurs what is behind a capsule and
+makes it only as light or dark as the bar's text needs, measured under each one.
 
 Clicking an agent on another machine opens the `tern://omp` link that Tern's
 "Copy link to chat" makes, because `tern focus` takes only the blocks of its own
