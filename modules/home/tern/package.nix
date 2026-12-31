@@ -16,19 +16,19 @@
   webkitgtk_4_1,
 }:
 let
-  version = "1.0.7";
+  version = "1.0.8";
 
   # Upstream's release builds. Building from source needs a pinned nightly Rust
   # (upstream's flake is an open pull request, stencil-hq/tern#74).
   sources = {
     x86_64-linux = fetchurl {
       url = "https://github.com/stencil-hq/tern/releases/download/v${version}/Tern-${version}-linux-x86_64.tar.gz";
-      hash = "sha256-t4XbpxiqNQzHwlJhJN1SSoNcj2c1NjuCK/2yW9+jvTI=";
+      hash = "sha256-Vce5h/6IUZBqWdirbR0cimftcWKtSJkk11W2PCggNvM=";
     };
 
     aarch64-darwin = fetchurl {
       url = "https://github.com/stencil-hq/tern/releases/download/v${version}/Tern-${version}-macos-arm64.zip";
-      hash = "sha256-nD3PeN/vEZZrqRGl2kl6DQjQnP2Rx+5zHzub2MHlufk=";
+      hash = "sha256-z7OmpS5RyW2p+r+BZanDhoa82xNZsnwEYduWHDCWp0o=";
     };
   };
 in
