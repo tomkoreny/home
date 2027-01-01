@@ -19,7 +19,14 @@ let
   inherit (common.terkaMac) user relayPublicKey;
   desktop = common.yggdrasil.addresses.nixos;
 
-  tern = pkgs.callPackage ../../../modules/home/tern/package.nix { };
+  # Without the package's own check, which starts Tern.app in the output. macOS
+  # then guards the bundle as an opened app, and a Nix daemon without Full Disk
+  # Access cannot finish the build ("clearing flags of path ...Tern.app:
+  # Operation not permitted", 2027-01-01). Tom's Mac has that grant
+  # (modules/darwin/nix-gc) and runs the check on the same pinned download.
+  tern = (pkgs.callPackage ../../../modules/home/tern/package.nix { }).overrideAttrs {
+    doInstallCheck = false;
+  };
   # Not the build of modules/home/packages/omp.nix, which is in no cache and
   # takes 9 GB of memory to compile. The release, prebuilt by numtide.
   omp = inputs.nix-ai-tools.packages.${pkgs.stdenv.hostPlatform.system}.omp;
