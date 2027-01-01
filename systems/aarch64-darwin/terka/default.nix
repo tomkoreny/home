@@ -178,6 +178,8 @@ in
     prependConfig = lib.concatLines (lib.mapAttrsToList (name: value: "${name} ${value}") sshdSettings);
   };
   environment.systemPackages = [ sshdCheck ];
+  # Tern.app in her profile, for when she wants a window of it.
+  environment.pathsToLink = [ "/Applications" ];
   # After /etc is in place and before nix-darwin switches sshd on, which it
   # does in the same script. Every activation, the daily ones included, stops
   # here with Remote Login closed when the check fails.

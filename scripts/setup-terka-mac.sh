@@ -215,14 +215,16 @@ as_root() {
     exit 1
   fi
   address=
+  # The socket is set in modules/darwin/privacy-networks. It is not the one
+  # yggdrasilctl tries by itself.
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-    address=$(/run/current-system/sw/bin/yggdrasilctl -json getSelf 2>/dev/null |
+    address=$(/run/current-system/sw/bin/yggdrasilctl -endpoint=unix:///var/run/yggdrasil.sock -json getSelf 2>/dev/null |
       sed -n 's/^ *"address": "\([0-9a-f:]*\)".*/\1/p') || true
     if [ -n "$address" ]; then break; fi
     sleep 3
   done
   if [ -z "$address" ]; then
-    printf '\nCHYBA: Yggdrasil neběží. Bez svého filtru se schválně nespustí. Důvod:\n' >&2
+    printf '\nCHYBA: Yggdrasil neodpovídá. Bez svého filtru se schválně nespustí. Konec jeho výpisu:\n' >&2
     tail -n 5 /var/log/yggdrasil.log >&2 || true
     exit 1
   fi
