@@ -72,17 +72,17 @@ rec {
   # networks that only allow web ports (2026-09-29: a Wi-Fi that blocked
   # 8884, 993 and 65534 left the Mac with no peer and Herdr reconnecting).
   # `?key=` pins the peer's public key where the list publishes one.
-  #
-  # The last entry is the homelab gateway (homeGateway below). Both hosts
-  # peer with it on purpose: it allowlists both keys, gives NixOS a direct
-  # path home and carries the Mac's fallback tunnel.
-  yggdrasil.peers = [
+  yggdrasil.publicPeers = [
     "tls://waw01.yggdrasil.hosted-by.skhron.eu:8884?key=030602cee88a761c68f5f14e1dad430f25238a703b69dc382321a38f833035b0"
     "tls://37.205.14.171:993?key=0009e16b9e3afe7b13c3612560410434d3dfc70c8a8a0a63e51e0470cb8124f6"
     "tls://109.176.250.101:65534"
     "tls://ygg.mkg20001.io:443"
-    homeGateway.yggdrasil.peer
   ];
+
+  # The homelab gateway (homeGateway below) comes on top. Both hosts peer with
+  # it on purpose: it allowlists both keys, gives NixOS a direct path home and
+  # carries the Mac's fallback tunnel.
+  yggdrasil.peers = yggdrasil.publicPeers ++ [ homeGateway.yggdrasil.peer ];
 
   # Each host's Yggdrasil address. Yggdrasil derives it from the node's key
   # (secrets/yggdrasil/*-private.pem) and drops packets whose source address
@@ -93,6 +93,21 @@ rec {
     nixos = "204:f4f4:6226:ebeb:780b:1c4a:847e:4bbc";
     # The BMW's Raspberry Pi (car-display), its key in /etc/yggdrasil/yggdrasil.conf there.
     car = "200:9618:50ee:9b86:54f5:c8a1:980d:271c";
+    # Terka's MacBook, which makes its key itself at its first activation.
+    # Until the address scripts/setup-terka-mac.sh prints there stands here,
+    # the desktop cannot reach it.
+    terka = null;
+  };
+
+  # Terka's MacBook (systems/aarch64-darwin/terka), the `terka` of Hermes'
+  # gate, which reaches it with a key of its own (the terka-ygg alias in
+  # modules/home/ssh).
+  terkaMac = {
+    user = "terka";
+    relayPublicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHKlaZ4EE6ITt208t4WrHoDqeAZ4GsZ1Z8D6Q1ac+Hr4 terka-relay@nixos";
+    # Its ssh host key, "ssh-ed25519 AAAA…", printed beside the address. Until
+    # it stands here, ssh refuses the connection.
+    hostKey = null;
   };
 
   # Tom's Rex server on NixOS, which the Mac reaches at this endpoint

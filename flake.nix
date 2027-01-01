@@ -320,6 +320,21 @@
         ];
       };
 
+      # Terka's MacBook. Single modules by name, without the rest of
+      # darwinModules and without Home Manager: the host file says why.
+      darwinConfigurations.terka = darwin.lib.darwinSystem {
+        system = "aarch64-darwin";
+        specialArgs = mkSpecialArgs "aarch64-darwin";
+        modules = [
+          # Only for the options privacy-networks names. The host has no secret.
+          inputs.sops-nix.darwinModules.sops
+          ./modules/darwin/nix-gc
+          ./modules/darwin/privacy-networks
+          ./modules/darwin/system-upgrade
+          ./systems/aarch64-darwin/terka
+        ];
+      };
+
       homeConfigurations = {
         "tom@nixos" = mkHome {
           system = "x86_64-linux";

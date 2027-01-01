@@ -7,6 +7,11 @@ Both hosts run:
 - **Yggdrasil**, with a distinct Ed25519 identity per host. The private keys are
   encrypted under `secrets/yggdrasil/` and decrypted by sops-nix.
 
+Terka's MacBook runs Yggdrasil alone. It makes its own key at its first
+activation and keeps it in `/var/db/yggdrasil`. Yggdrasil starts there only
+once pf lets in nothing from the mesh but the NixOS desktop's ssh
+(`requireFirewall`); when it does not start, `/var/log/yggdrasil.log` says why.
+
 The configured public Yggdrasil peers are community-operated. Check the current
 list at <https://publicpeers.neilalexander.dev/> if either peer stops working.
 Override `yggdrasilPeers` in the relevant host configuration to replace them:

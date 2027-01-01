@@ -107,7 +107,8 @@ fi
 # `nix flake check` is a weaker gate than it looks: it only recurses into the
 # output schemas nix knows, and it silently omits systems this host cannot
 # build. Instantiate each host explicitly as well — evaluating a drvPath needs
-# no builder for that system, so a Mac can still vet the NixOS homes.
+# no builder for that system, so a Mac can still vet the NixOS homes. Terka's
+# MacBook is left to the workflow: a fault in it must not hold this host back.
 hosts=(
 	'darwinConfigurations.macos.system'
 	'homeConfigurations."tom@macos".activationPackage'

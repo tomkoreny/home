@@ -10,7 +10,7 @@
 #
 # So instantiate every host explicitly rather than trusting the schema list.
 # `nix eval` of a drvPath instantiates without building, which is what lets an
-# ubuntu runner vet the two darwin hosts. --all-systems keeps the check itself
+# ubuntu runner vet the darwin hosts. --all-systems keeps the check itself
 # from skipping aarch64-darwin outputs such as formatter.
 set -euo pipefail
 
@@ -18,6 +18,7 @@ nix flake check --all-systems path:.
 for attr in \
   'nixosConfigurations.nixos.config.system.build.toplevel' \
   'darwinConfigurations.macos.system' \
+  'darwinConfigurations.terka.system' \
   'homeConfigurations."tom@macos".activationPackage' \
   'homeConfigurations."tom@nixos".activationPackage' \
   'homeConfigurations."terka@nixos".activationPackage'; do
