@@ -188,16 +188,44 @@ let
       User = "tech1";
       Port = 33894;
     };
+  }
+  // lib.optionalAttrs (isTom && pkgs.stdenv.hostPlatform.isLinux) {
+    # Terka's MacBook (systems/aarch64-darwin/terka), for Hermes' gate and
+    # nothing else, hence not in OMP's registry below. Its key was made for this
+    # one connection, exists only on this machine, and has no passphrase, since
+    # the gate cannot type one. It lies beside the age keys because
+    # desktop-backup leaves that folder out, unlike ~/.ssh.
+    "terka-ygg" = {
+      # A name that never resolves (RFC 2606) until the address is known.
+      HostName =
+        if common.yggdrasil.addresses.terka == null then
+          "terka-ygg.invalid"
+        else
+          common.yggdrasil.addresses.terka;
+      User = common.terkaMac.user;
+      AddressFamily = "inet6";
+      IdentityFile = "~/.config/sops/age/terka-relay_ed25519";
+      IdentitiesOnly = true;
+      # Neither offer the agent's keys there nor leave this one in the agent.
+      IdentityAgent = "none";
+      AddKeysToAgent = "no";
+      HostKeyAlias = "terka-ygg";
+      StrictHostKeyChecking = true;
+      UserKnownHostsFile = "${pkgs.writeText "terka-ygg-known-hosts" (
+        lib.optionalString (common.terkaMac.hostKey != null) "terka-ygg ${common.terkaMac.hostKey}\n"
+      )}";
+    };
   };
 
   # Blocks OMP's ssh:// registry should not expose: the pattern block, git
-  # transport, the forced-RemoteCommand tmux session, and the port-forward
-  # profile (none of them serve plain shell/file access).
+  # transport, the forced-RemoteCommand tmux session, the port-forward
+  # profile (none of them serve plain shell/file access), and Terka's Mac.
   ompExcludedHosts = [
     "*"
     "gitlab-tom151"
     "nixos-session"
     "hexpol-camera-8080 internal-10-104-128-2-8080"
+    "terka-ygg"
   ];
 
   # OMP host registry entries: name + description only. Connection details

@@ -75,9 +75,10 @@ that herdr-core's CLI gives no way to close:
 
 tern
 
-Tern's agents here and on the Mac. Tom continues his own threads by voice, so
-unlike in herdr-core Hermes may do there what he would at the keyboard: prompt,
-answer a dialog, press keys. Only closing is kept to what Hermes started.
+Tern's agents here, on the Mac and on Terka's Mac. Tom continues his own
+threads by voice, so unlike in herdr-core Hermes may do there what he would at
+the keyboard: prompt, answer a dialog, press keys. Only closing is kept to what
+Hermes started.
 Tern's own command line can type into any shell (`run`, `send`), so none of it
 is passed through: the verbs in TERN_ALLOWED are the gate's own, each builds
 the few Tern commands it needs, and each answers in JSON.
@@ -85,6 +86,8 @@ the few Tern commands it needs, and each answers in JSON.
 - `--on macos` asks Tern on the Mac, over the `macos-ygg` ssh alias this
   account already has. The Mac needs no key of Hermes' and Hermes gets no
   shell there: the gate checks here and sends only commands it built itself.
+- `--on terka` asks Tern on Terka's MacBook in the same way, as her, over the
+  `terka-ygg` alias and the one key her Mac admits.
 - `agents`, `get`, `read`, `screen`, `wait`: agents alone, as Tern defines
   them. A plain shell is neither listed nor read. What an agent waits for and
   what it said is known to Tern's window; with every window closed the session
@@ -107,7 +110,7 @@ the few Tern commands it needs, and each answers in JSON.
   there. A block that shows another one since is Tom's.
 
 No verb starts Tern: without its session daemon the answer is
-`tern_not_running`, and `tern_unreachable` when the Mac does not answer
+`tern_not_running`, and `tern_unreachable` when a Mac does not answer
 (exit 69, both).
 """
 
@@ -201,7 +204,11 @@ TERN_OWN = ("close",)
 # tool, no subagents; `--no-tools` keeps MCP servers and extensions out as well.
 TERN_READ_ONLY = ("--no-tools", "--tools=read,glob,grep,web_search,todo")
 # Where Tern runs: the ssh alias (None: here) and the profile with its programs.
-TERN_MACHINES = {"nixos": (None, PROFILE), "macos": ("macos-ygg", "/etc/profiles/per-user/tom")}
+TERN_MACHINES = {
+    "nixos": (None, PROFILE),
+    "macos": ("macos-ygg", "/etc/profiles/per-user/tom"),
+    "terka": ("terka-ygg", "/etc/profiles/per-user/terka"),
+}
 TERN_QUIET = 10  # seconds without output before a thread of Tom's takes a prompt
 TERN_BLOCK = re.compile(r"[0-9]{1,20}")
 TERN_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9+]{0,31}")
@@ -828,7 +835,7 @@ def tern_command(argv):
     flags, words = core_words(argv, {**allowed, "--on": True, "--json": False})
     options = dict(flags)
     if len(words) < least or (most is not None and len(words) > most):
-        deny("usage: tern %s [--on nixos|macos]" % usage, argv)
+        deny("usage: tern %s [--on nixos|macos|terka]" % usage, argv)
     machine = options.get("--on", "nixos")
     if machine not in TERN_MACHINES:
         deny("no such machine: %s" % machine[:80], argv)

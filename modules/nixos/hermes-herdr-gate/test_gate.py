@@ -2,7 +2,7 @@
 
 A gate runs the way sshd runs it: as a process with the request in
 SSH_ORIGINAL_COMMAND. The old herdr is a stand-in that prints its arguments.
-Tern is one too, which keeps its blocks in a file, and so is the ssh to the Mac.
+Tern is one too, which keeps its blocks in a file, and so is the ssh to the Macs.
 herdr-core is the installed one, against a private core with a stand-in
 `omp`, so the commands the gates build are read by the real CLI; those tests
 are skipped where it is not installed. Another machine is a second private
@@ -171,8 +171,9 @@ def setUpModule():
 
     source = Path(__file__).with_name("gate.py").read_text()
     source = source.replace("@herdr@", str(herdr)).replace("@omp@", str(OMP)).replace("@ssh@", str(ssh))
-    # Both machines' profiles: the stand-in ssh runs the Mac's commands here.
-    source = source.replace("@profile@", str(ROOT)).replace("/etc/profiles/per-user/tom", str(ROOT))
+    # Every machine's profile: the stand-in ssh runs the Macs' commands here.
+    for profile in ("@profile@", "/etc/profiles/per-user/tom", "/etc/profiles/per-user/terka"):
+        source = source.replace(profile, str(ROOT))
     GATE = ROOT / "gate.py"
     GATE.write_text(source.replace("@herdr_core@", HC or str(noted)))
     GATE_NO_CORE = ROOT / "gate-no-core.py"
@@ -783,6 +784,8 @@ class TernGate(GateTestCase):
             "tern agents extra",
             "tern agents --on mars",
             "tern agents --on macos-ygg",
+            "tern agents --on terka-ygg",
+            "tern agents --on terka --window x",
             "tern agents --window x",
             "tern get",
             "tern get @focused",
@@ -970,6 +973,30 @@ class TernGate(GateTestCase):
         (ROOT / "mac-off").touch()
         result = gate("tern agents --on macos")
         self.assertEqual((result.returncode, json.loads(result.stderr)["error"]["code"]), (69, "tern_unreachable"))
+
+    def test_terkas_mac(self):
+        self.assertEqual(self.ok("tern status --on terka")["machine"], "terka")
+        self.assertEqual({a["machine"] for a in self.ok("tern agents --on terka")["agents"]}, {"terka"})
+        block = self.ok(f"tern new --on terka --cwd {WORK} --name fix -- omp")["id"]
+        self.assertEqual(self.read()["blocks"][str(block)]["command"], [str(OMP)])
+        called = (ROOT / "ssh-called").read_text()
+        self.assertIn(" -- terka-ygg ", called)
+        self.assertNotIn("macos-ygg", called)
+        # What Hermes started there is its own there, and on no other machine.
+        for on in ("", "--on macos "):
+            self.assertDenied(f"tern close {on}fix")
+        self.assertTrue(self.ok("tern close --on terka fix")["closed"])
+
+    def test_terkas_mac_is_unreachable_until_it_exists(self):
+        (ROOT / "mac-off").touch()
+        for command in ("status --on terka", "agents --on terka", f"new --on terka --cwd {WORK} -- omp"):
+            with self.subTest(command=command):
+                result = gate(f"tern {command}")
+                self.assertEqual((result.returncode, json.loads(result.stderr)["error"]["code"]), (69, "tern_unreachable"))
+                self.assertEqual(result.stdout, "")
+
+    def test_the_usage_names_every_machine(self):
+        self.assertIn("[--on nixos|macos|terka]", self.assertDenied("tern get"))
 
     def test_no_tern_is_told_and_not_started(self):
         self.write(**{**self.read(), "running": False})

@@ -10,8 +10,9 @@
 # app's terminals run in (modules/home/herdr-app), under a second allowlist:
 # Hermes may prompt existing local OMP threads and manage sessions it starts.
 # `tern` is Tern (modules/home/tern) with the gate's own verbs and the same
-# rights, on this machine and, with `--on macos`, on the Mac over the macos-ygg
-# ssh alias of this account: the Mac holds no key of Hermes'.
+# rights, on this machine and, with `--on macos` and `--on terka`, on Tom's and
+# Terka's Mac over the macos-ygg and terka-ygg ssh aliases of this account: no
+# Mac holds a key of Hermes'.
 # See gate.py for the lists. The car's gate (car_gate.py) speaks only
 # herdr-core, and allows five requests: list the agents, read one's screen,
 # send one a line, mark one seen, and start OMP in an existing space of the
