@@ -24,6 +24,72 @@ let
   # takes 9 GB of memory to compile. The release, prebuilt by numtide.
   omp = inputs.nix-ai-tools.packages.${pkgs.stdenv.hostPlatform.system}.omp;
 
+  # One way in: the gate's key, as her, from the desktop.
+  sshdSettings = {
+    PermitRootLogin = "no";
+    PasswordAuthentication = "no";
+    KbdInteractiveAuthentication = "no";
+    AuthenticationMethods = "publickey";
+    AuthorizedKeysFile = "none";
+    TrustedUserCAKeys = "none";
+    AllowUsers = "${user}@${desktop}";
+  };
+  # Whether sshd really goes by them, whatever else is in /etc/ssh. Most
+  # settings count as first read, but AllowUsers adds up over all files, and a
+  # Match block changes them for some logins only, which asking sshd about one
+  # login does not show. So there may be no such block, nor an Include of a
+  # file not looked at here. When something is off, Remote Login is closed.
+  # With a folder, only judges the configuration in there.
+  sshdCheck = pkgs.writeShellScriptBin "relay-sshd-check" ''
+    set -u
+    export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+    dir=''${1:-/etc/ssh}
+
+    judge() {
+      local scratch settings name value found file
+      # sshd wants a host key to answer, and there may be none yet.
+      scratch=$(mktemp -d) || return 1
+      ssh-keygen -q -t ed25519 -N "" -f "$scratch/key"
+      settings=$(/usr/sbin/sshd -T -f "$dir/sshd_config" -h "$scratch/key" -C ${lib.escapeShellArg "user=${user},host=${desktop},addr=${desktop}"} 2> /dev/null)
+      rm -rf "$scratch"
+      while read -r name value; do
+        found=$(grep -i "^$name " <<< "$settings")
+        # Some versions leave out a setting that is none.
+        if [ -z "$found" ] && [ "$value" = none ] && [ -n "$settings" ]; then continue; fi
+        if [ -z "$found" ] || grep -qivxF "$name $value" <<< "$found"; then
+          echo "$name is not just $value"
+          return 1
+        fi
+      done <<'EOF'
+    ${
+      lib.concatLines (
+        lib.mapAttrsToList (name: value: "${name} ${value}") (
+          sshdSettings // { AuthorizedKeysCommand = "/bin/cat /etc/ssh/nix_authorized_keys.d/%u"; }
+        )
+      )
+    }EOF
+      for file in "$dir/sshd_config" "$dir"/sshd_config.d/* /etc/ssh/crypto.conf; do
+        [ -e "$file" ] || continue
+        found=$(tr -s '[:blank:]' ' ' < "$file" | sed 's/^ //; s/ $//' |
+          grep -iE '^"?(match|include)"?([ =]|$)' |
+          grep -vixF -e "include $dir/sshd_config.d/*" -e "include /etc/ssh/crypto.conf")
+        if [ -n "$found" ]; then
+          echo "$file has: $found"
+          return 1
+        fi
+      done
+    }
+
+    if reason=$(judge); then exit 0; fi
+    echo "sshd would admit more than the relay key: $reason" >&2
+    if [ $# -eq 0 ]; then
+      launchctl bootout system/com.openssh.sshd 2> /dev/null
+      launchctl disable system/com.openssh.sshd
+      echo "Remote Login is closed" >&2
+    fi
+    exit 1
+  '';
+
   # Keeps Tern's session daemon running from her login on. Hermes' gate may not
   # start Tern, and the daemon ends by itself 10 seconds after the last window
   # closed when no program runs in it, a minute after its start when nobody
@@ -102,13 +168,16 @@ in
   # ~/.ssh/authorized_keys stays there and opens nothing.
   services.openssh = {
     enable = true;
-    prependConfig = ''
-      PermitRootLogin no
-      PasswordAuthentication no
-      KbdInteractiveAuthentication no
-      AuthorizedKeysFile none
-    '';
+    prependConfig = lib.concatLines (lib.mapAttrsToList (name: value: "${name} ${value}") sshdSettings);
   };
+  environment.systemPackages = [ sshdCheck ];
+  # After /etc is in place and before nix-darwin switches sshd on, which it
+  # does in the same script. Every activation, the daily ones included, stops
+  # here with Remote Login closed when the check fails.
+  system.activationScripts.launchd.text = lib.mkBefore ''
+    echo "checking sshd..." >&2
+    ${lib.getExe sshdCheck} || exit 1
+  '';
 
   launchd.user.agents.tern-sessions = {
     command = "${ternSessions}";

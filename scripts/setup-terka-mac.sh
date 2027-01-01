@@ -147,7 +147,7 @@ install_nix() {
 # and the user; no output of it is secret.
 as_root() {
   set -euo pipefail
-  local commit=$1 host=$2 repo=$3 user=$4 flake system upgrade link file kept address settings line wrong
+  local commit=$1 host=$2 repo=$3 flake system upgrade link file kept address stage reason
   export HOME=/var/root NIX_REMOTE=daemon
   export PATH=/nix/var/nix/profiles/default/bin:/usr/bin:/bin:/usr/sbin:/sbin
   cd /
@@ -159,6 +159,29 @@ as_root() {
   upgrade=$(nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths \
     "$flake.config.tomkoreny.darwin.system-upgrade.package")/bin/darwin-system-upgrade
   system=$("$upgrade" --build "$commit")
+
+  # What is in /etc/ssh already can let in more than the relay key. Tried on a
+  # copy with the new files added, so that Remote Login stays as it is then.
+  stage=$(mktemp -d)
+  mkdir "$stage/sshd_config.d"
+  for file in /etc/ssh/sshd_config.d/*; do
+    if [ ! -e "$file" ]; then continue; fi
+    kept=$stage/sshd_config.d/${file##*/}
+    # It is moved aside below, and sshd reads it there all the same.
+    if [ -e "$system/etc/ssh/sshd_config.d/${file##*/}" ]; then kept=$kept.before-nix-darwin; fi
+    cat "$file" >"$kept"
+  done
+  for file in "$system"/etc/ssh/sshd_config.d/*; do
+    cat "$file" >"$stage/sshd_config.d/${file##*/}"
+  done
+  sed "s#/etc/ssh/sshd_config\.d/#$stage/sshd_config.d/#" /etc/ssh/sshd_config >"$stage/sshd_config"
+  if ! reason=$("$system/sw/bin/relay-sshd-check" "$stage" 2>&1); then
+    rm -rf "$stage"
+    printf '\nCHYBA: V /etc/ssh je nastavení, se kterým by se dovnitř dostal i někdo jiný:\n  %s\n' "$reason" >&2
+    printf 'Vzdálené přihlášení zůstalo, jak bylo, a nastavení se nezapnulo. Přibyl jen Nix.\n' >&2
+    exit 1
+  fi
+  rm -rf "$stage"
 
   printf '\n== Soubory, které už existují a nahradí se\n'
   kept=0
@@ -185,6 +208,12 @@ as_root() {
   "$upgrade" "$commit"
 
   printf '\n== Kontroluju\n'
+  # The activation did this before it opened ssh. Again, because a second run
+  # with nothing new activates nothing.
+  if ! reason=$(/run/current-system/sw/bin/relay-sshd-check 2>&1); then
+    printf '\nCHYBA: ssh by pustilo i někoho jiného, tak jsem Vzdálené přihlášení vypnul:\n  %s\n' "$reason" >&2
+    exit 1
+  fi
   address=
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     address=$(/run/current-system/sw/bin/yggdrasilctl -json getSelf 2>/dev/null |
@@ -195,22 +224,6 @@ as_root() {
   if [ -z "$address" ]; then
     printf '\nCHYBA: Yggdrasil neběží. Bez svého filtru se schválně nespustí. Důvod:\n' >&2
     tail -n 5 /var/log/yggdrasil.log >&2 || true
-    exit 1
-  fi
-  # What sshd really goes by, whatever else is in its configuration. It leaves
-  # out an AuthorizedKeysFile of none.
-  settings=$(/usr/sbin/sshd -T -C "user=$user,host=relay,addr=204::1") || settings=
-  wrong=
-  for line in 'permitrootlogin no' 'passwordauthentication no' 'kbdinteractiveauthentication no' \
-    'authorizedkeyscommand /bin/cat /etc/ssh/nix_authorized_keys.d/%u'; do
-    grep -qixF "$line" <<<"$settings" || wrong="chybí $line"
-  done
-  line=$(grep -i '^authorizedkeysfile ' <<<"$settings" | grep -vix 'authorizedkeysfile none') || true
-  if [ -n "$line" ]; then wrong=$line; fi
-  if [ -n "$wrong" ]; then
-    launchctl bootout system/com.openssh.sshd || true
-    launchctl disable system/com.openssh.sshd || true
-    printf '\nCHYBA: ssh má jiné nastavení, než má mít (%s). Vzdálené přihlášení jsem vypnul. Pošli výpis Tomovi.\n' "$wrong" >&2
     exit 1
   fi
   printf '%s\n' "$address" >/var/db/system-upgrade/address
@@ -253,7 +266,7 @@ main() {
   # Awake until this ends, or a long download stops half way.
   caffeinate -i -w $$ &
   install_nix
-  sudo /bin/bash -c "$(declare -f as_root); as_root \"\$@\"" setup "$COMMIT" "$HOST" "$REPO" "$WANT_USER" ||
+  sudo /bin/bash -c "$(declare -f as_root); as_root \"\$@\"" setup "$COMMIT" "$HOST" "$REPO" ||
     stop "Nedokončeno. Důvod je ve výpisu výš. Příkaz jde spustit znovu."
   check_tern
   summary
