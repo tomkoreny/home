@@ -129,10 +129,10 @@ let
   };
   # Release the patched Stylus is built from. The `-id` build keeps the Web
   # Store key, so it has the store ID. .github/scripts/bump-pins.py moves it.
-  stylusVersion = "2.4.21";
+  stylusVersion = "2.4.22";
   stylusRelease = pkgs.fetchurl {
     url = "https://github.com/openstyles/stylus/releases/download/v${stylusVersion}/stylus-chrome-mv3-v${stylusVersion}-id.zip";
-    hash = "sha256-oHIXoVUimUROIp+XoD8c+wNTxyTXx1Til0Rd9jN97R0=";
+    hash = "sha256-AVeYh/2HdfarfamMrQ0Ce1V5dUh0buif0kzwiY6eEh8=";
   };
   # Store copy of Floccus; it updates itself from the Web Store. Its required
   # host permission (`*://*/*`) already covers Karakeep, so the seeded profiles
