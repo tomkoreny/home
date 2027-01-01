@@ -93,10 +93,10 @@ rec {
     nixos = "204:f4f4:6226:ebeb:780b:1c4a:847e:4bbc";
     # The BMW's Raspberry Pi (car-display), its key in /etc/yggdrasil/yggdrasil.conf there.
     car = "200:9618:50ee:9b86:54f5:c8a1:980d:271c";
-    # Terka's MacBook, which makes its key itself at its first activation.
-    # Until the address scripts/setup-terka-mac.sh prints there stands here,
-    # the desktop cannot reach it.
-    terka = null;
+    # Terka's MacBook. Its key was made there at the first activation and is
+    # only on its disk, so a reinstalled Mac has a new address, which
+    # scripts/setup-terka-mac.sh prints.
+    terka = "200:7568:7ce4:a03c:654d:c711:1dcf:77c2";
   };
 
   # Terka's MacBook (systems/aarch64-darwin/terka), the `terka` of Hermes'
@@ -105,9 +105,8 @@ rec {
   terkaMac = {
     user = "terka";
     relayPublicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHKlaZ4EE6ITt208t4WrHoDqeAZ4GsZ1Z8D6Q1ac+Hr4 terka-relay@nixos";
-    # Its ssh host key, "ssh-ed25519 AAAA…", printed beside the address. Until
-    # it stands here, ssh refuses the connection.
-    hostKey = null;
+    # Its ssh host key, printed beside the address. ssh accepts no other.
+    hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG3Ker5TEcMOd7zsSmT45khFtgfKWBvy9LADwR+K9F2E";
   };
 
   # Tom's Rex server on NixOS, which the Mac reaches at this endpoint
